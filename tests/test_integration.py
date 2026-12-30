@@ -40,6 +40,17 @@ def runner(output="",stderr="",updateinfo=True,checksum_ok=True):
     return invoke
 
 class CollectorTests(unittest.TestCase):
+    def test_reboot_hint(self):
+        with patch.object(agent, "command") as run:
+            run.return_value.stdout = "Reboot should not be necessary."
+            self.assertEqual(agent.reboot_hint(), {"reboot_required": False})
+            run.side_effect = subprocess.CalledProcessError(1, [], output="Reboot is required")
+            self.assertEqual(agent.reboot_hint(), {"reboot_required": True})
+            run.side_effect = subprocess.CalledProcessError(1, [], output="plugin failed")
+            self.assertEqual(agent.reboot_hint(), {})
+            run.side_effect = FileNotFoundError()
+            self.assertEqual(agent.reboot_hint(), {})
+
     def test_metadata_and_list(self):
         state, rows=agent.check_repo("baseos",runner(f"{AID} Important/Sec. {PKG}\n"))
         self.assertEqual(state,"fresh")

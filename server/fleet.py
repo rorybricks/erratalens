@@ -1,0 +1,116 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Shared fleet filtering and report rendering."""
+import csv
+import io
+import textwrap
+
+from flask import abort, Response
+from reportlab.pdfgen.canvas import Canvas
+
+
+def fleet_view(hosts, args, severities):
+    options = {
+        "team": sorted({h["team"] for h in hosts if h["team"]}),
+        "environment": sorted({h["environment"] for h in hosts if h["environment"]}),
+        "compliance": ("Compliant", "Pending", "Unknown"),
+        "reboot": ("Required", "No", "Unknown"),
+        "severity": severities,
+    }
+    filters = {k: args[k].strip() for k in (*options, "q") if args.get(k, "").strip()}
+    query = filters.get("q", "").casefold()
+    severity = filters.get("severity")
+    scope = [h for h in hosts if all(h[k] == filters.get(k, h[k]) for k in ("team", "environment"))]
+    counts = {s: sum(h["counts"][s] for h in scope) for s in severities}
+    compliant = sum(h["compliance"] == "Compliant" for h in scope)
+    selected = []
+    for h in scope:
+        if any(h[k] != filters.get(k, h[k]) for k in ("reboot", "compliance")):
+            continue
+        host_match = any(query in h[k].casefold() for k in ("label", "id"))
+        matches = [a for a in h["findings"]
+                   if (not severity or a["severity"] == severity)
+                   and (host_match or any(query in v.casefold() for v in [a["id"], *a["cves"]]))]
+        if matches or (host_match and not severity):
+            selected.append(dict(h, matches=matches))
+    return dict(hosts=selected, filters=filters, options=options, counts=counts,
+                total=sum(counts.values()), size=len(scope), compliant=compliant,
+                percent=round(100 * compliant / len(scope)) if scope else None,
+                attention=sum(h["compliance"] == "Unknown" for h in scope),
+                reboots=sum(h["reboot"] == "Required" for h in scope))
+
+
+def safe_cell(value):
+    return "'" + value if value.lstrip().startswith(("=", "+", "-", "@")) else value
+
+
+def csv_report(view):
+    out = io.StringIO(newline="")
+    writer = csv.writer(out)
+    writer.writerow(["Generated UTC", "Source", "Host ID", "Host", "Group", "Environment",
+                     "OS", "Latest status", "Freshness", "Compliance", "Reboot", "Last complete UTC",
+                     "Advisory", "Severity", "CVEs", "Packages"])
+    for h in view["hosts"]:
+        for a in h["matches"] or [{}]:
+            row = [view["generated"], "Demo" if view["demo"] else "Fleet", h["id"], h["label"],
+                   h["team"], h["environment"], h["os"], h["status"],
+                   "Stale / missing" if h["stale"] else "Recent", h["compliance"], h["reboot"],
+                   h["good_at"] or "Never", a.get("id", ""), a.get("severity", ""),
+                   ", ".join(a.get("cves", [])), ", ".join(a.get("packages", []))]
+            writer.writerow(map(safe_cell, row))
+    return out.getvalue()
+
+
+def pdf_report(view):
+    out = io.BytesIO()
+    pdf = Canvas(out, pagesize=(612, 792))
+    pdf.setTitle("ErrataLens fleet report")
+
+    def page():
+        pdf.setFillColorRGB(.06, .16, .25)
+        pdf.rect(0, 728, 612, 64, fill=1, stroke=0)
+        pdf.setFillColorRGB(1, 1, 1)
+        pdf.setFont("Helvetica-Bold", 16)
+        pdf.drawString(32, 752, "ErrataLens  /  Fleet report" + ("  (Demo)" if view["demo"] else ""))
+        pdf.setFont("Helvetica", 10)
+        pdf.drawRightString(580, 752, f'{view["generated"]} UTC   /   {pdf.getPageNumber()}')
+        return 700
+
+    y = page()
+
+    def line(value, bold=False):
+        nonlocal y
+        for part in textwrap.wrap(value, width=66 if bold else 85):
+            if y < 40:
+                pdf.showPage()
+                y = page()
+            pdf.setFillColorRGB(*((.05, .37, .39) if bold else (.1, .18, .27)))
+            pdf.setFont("Helvetica-Bold" if bold else "Helvetica", 11 if bold else 9)
+            pdf.drawString(32, y, part)
+            y -= 15
+
+    line(f'{len(view["hosts"])} matching hosts  /  {view["size"]} in scope', True)
+    line("Filters: " + (", ".join(f"{k}={v}" for k, v in view["filters"].items()) or "All hosts"))
+    line("Findings use the last complete check. Compliance requires a fresh complete check with no pending security advisories in scoped repositories.")
+    for h in view["hosts"]:
+        y -= 12
+        if y < 110:
+            pdf.showPage()
+            y = page()
+        line(f'{h["label"]} ({h["id"]})  /  {h["team"] or "-"}  /  {h["environment"] or "-"}', True)
+        line(f'{h["os"]}  |  {h["status"]} {"(stale or missing)" if h["stale"] else ""}  |  Compliance: {h["compliance"]}  |  Reboot: {h["reboot"]}')
+        line("Last complete UTC: " + (h["good_at"] or "Never"))
+        for a in h["matches"]:
+            line(f'{a["severity"]}  |  {a["id"]}  |  {", ".join(a["cves"]) or "No CVEs reported"}')
+    pdf.save()
+    return out.getvalue()
+
+
+def export_report(fmt, view):
+    if fmt == "csv":
+        data, mime = csv_report(view), "text/csv"
+    elif fmt == "pdf":
+        data, mime = pdf_report(view), "application/pdf"
+    else:
+        abort(404)
+    return Response(data, mimetype=mime, headers={
+        "Content-Disposition": f'attachment; filename="erratalens-fleet.{fmt}"'})

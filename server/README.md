@@ -65,3 +65,24 @@ Use the same rootless Podman account. Use `podman exec erratalens flask --app ap
 SQLite uses WAL. Back up via SQLite online backup API, not by copying an active main database file alone; test restore off-host. Automatic backup, report retention, multi-user access, rate limiting, and real deployment hardening are not yet implemented. Use for development on a trusted network only.
 
 Read [the API contract](../docs/api.md) and [agent instructions](../client/README.md). Original starter portions retain the MIT notice linked at repository root; new contributions are Apache-2.0.
+
+## Fleet overview
+
+Open a host to assign its group and environment. Clear either field to remove
+the tag. Tags live in SQLite and stay in place when a host uploads a new report.
+
+Group and environment set the scope of the summary cards. The other filters
+narrow the table and exports. Click a severity bar or host action to filter.
+Search accepts a host label, host ID, advisory ID or CVE substring. A CVE
+and severity must match the same advisory. The table shows each host's full
+severity breakdown alongside matching entries. CSV includes package details,
+and PDF summarizes matching advisories and CVEs.
+
+Compliance measures current security patch status in checked repositories.
+Stale, missing, partial and failed checks count as unknown in the denominator.
+Pending counts include retained findings from the last complete report, one
+per host and advisory. The separate reboot hint does not affect compliance.
+
+Upgrade the server before installing the updated client. Older servers
+reject the optional reboot field. Existing clients continue to work and
+show unknown reboot status.

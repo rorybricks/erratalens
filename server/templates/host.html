@@ -1,6 +1,12 @@
 {% extends "base.html" %}{% block title %}{{ h.label }} · ErrataLens{% endblock %}{% block content %}
 <a class="back" href="{{ url_for('dashboard') }}">← Fleet overview</a>
-<p class="eyebrow">HOST DETAIL</p><h1>{{ h.label }}</h1><p>{{ h.os }} · {{ h.arch }}</p><p>Running kernel: <code>{{ h.running_kernel }}</code> (inventory information only, not a reboot assessment)</p>
+<p class="eyebrow">HOST DETAIL</p><h1>{{ h.label }}</h1><p>{{ h.os }} · {{ h.arch }}</p><p>Running kernel: <code>{{ h.running_kernel }}</code> · Reboot: {{ h.reboot }} · Compliance: {{ h.compliance }}</p>
+<form class="filters tags" method="post" action="{{ url_for('save_tags',host_id=h.id) }}">
+  <input type="hidden" name="token" value="{{ token }}">
+  <label>Group <input name="team" value="{{ h.team }}" maxlength="48"></label>
+  <label>Environment <input name="environment" value="{{ h.environment }}" maxlength="48"></label>
+  <button>Save tags</button>
+</form>
 <div class="metrics"><div><small>Last attempt</small><strong class="status">{{ {'complete':'Complete','partial':'Coverage incomplete','failed':'Check failed','never':'No report'}[h.status] }}</strong><span>{{ h.observed or 'Never' }}</span></div><div><small>Freshness</small><strong class="status">{{ 'Stale / missing' if h.stale else 'Recent' }}</strong><span>Received: {{ h.received or 'Never' }}</span></div><div><small>Last complete snapshot</small><strong class="status">{{ h.findings|length if h.good_at else 'Unknown' }}</strong><span>{{ h.good_at or 'Never' }}</span></div></div>
 {% if h.status != 'complete' or h.stale %}<div class="alert">Current assessment is incomplete or stale. Findings below are retained from the last complete snapshot, if one exists.</div>{% endif %}
 <section class="panel"><div class="panel-title"><h2>Repository coverage · last attempt</h2><p>Fresh means the collector reported fresh metadata. No metadata is not evidence that a repository is secure.</p></div><div class="scroll"><table><thead><tr><th>Repository</th><th>Coverage</th></tr></thead><tbody>{% for r,state in h.coverage.items() %}<tr><td>{{ r }}</td><td><span class="badge {{ 'good' if state=='fresh' else 'warn' }}">{{ state|replace('_',' ') }}</span></td></tr>{% endfor %}</tbody></table></div></section>
