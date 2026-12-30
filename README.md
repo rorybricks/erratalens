@@ -1,23 +1,41 @@
 # ErrataLens
 
-See vulnerabilities. Stay secure.
+A lightweight, self-hosted dashboard for pending Linux security advisories and collection health.
 
-ErrataLens is a planned lightweight, self-hosted vulnerability and errata management platform for enterprise Linux.
+## Status — v0.1.0 development
 
-## Status
+The initial Flask/SQLite server and Python agent share a versioned report API. The synthetic demo runs without an AlmaLinux host. DNF4 collection targets AlmaLinux 8, 9 and 10; actual repository/metadata behavior and RPM packaging must be validated on each version before claiming support.
 
-Pre-release repository scaffold. No working scanner, server or client is included yet.
+ErrataLens reports **pending vendor security advisories in checked repositories**. It is not a comprehensive vulnerability scanner, does not install patches or reboot hosts, and never treats failed or incomplete collection as proof a host is secure.
 
-## Planned v0.1.0
+| Component | Location |
+|---|---|
+| Server, templates, Containerfile | [server/](server/) |
+| Standard-library Python client, systemd, RPM spec | [client/](client/) |
+| API contract | [docs/api.md](docs/api.md) |
+| Regression and synthetic integration tests | [tests/](tests/) |
 
-- AlmaLinux 8, 9 and 10 inventory and security errata detection
-- Python client and Flask server with SQLite
-- Read-only dashboard and REST API
-- Container deployment and RPM client packaging
+## Quick local demo
+
+Python 3.11+:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r server/requirements.txt
+cd server
+export ERRATALENS_DEMO=1
+flask --app app seed-demo
+flask --app app run --host 127.0.0.1 --port 8000
+```
+
+Open http://127.0.0.1:8000. This is a fictional local-only fleet, not your actual systems. For agent enrollment, HTTPS, Podman and configuration see [server/README.md](server/README.md) and [client/README.md](client/README.md).
+
+From the repository root, run `PYTHONPATH=server python -m unittest discover -s tests -v`.
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Original server starter portions retain the [MIT notice](LICENSES/MIT-starter.txt).
 
 ## Contributing
 

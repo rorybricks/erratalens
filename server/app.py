@@ -1,0 +1,353 @@
+# SPDX-License-Identifier: Apache-2.0
+# Original starter portions: MIT; see LICENSES/MIT-starter.txt.
+"""ErrataLens: a deliberately narrow, advisory-snapshot dashboard."""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import sqlite3
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import click
+from flask import Flask, abort, g, jsonify, render_template, request, Response
+
+UTC = timezone.utc
+ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+SEVERITIES = ("Critical", "Important", "Moderate", "Low", "Unknown")
+CVE = re.compile(r"^CVE-[0-9]{4}-[0-9]{4,}$")
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS hosts (
+ id TEXT PRIMARY KEY, label TEXT NOT NULL, repos TEXT NOT NULL, token_hash TEXT,
+ registered TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS enrollments (
+ token_hash TEXT PRIMARY KEY, host_id TEXT UNIQUE NOT NULL REFERENCES hosts(id),
+ expires TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS reports (
+ host_id TEXT NOT NULL REFERENCES hosts(id),
+ id TEXT NOT NULL, observed TEXT NOT NULL, received TEXT NOT NULL,
+ status TEXT NOT NULL, payload TEXT NOT NULL, fingerprint TEXT NOT NULL,
+ PRIMARY KEY (host_id,id));
+CREATE INDEX IF NOT EXISTS reports_latest ON reports(host_id,observed DESC);
+"""
+
+def now():
+    return datetime.now(UTC)
+
+def stamp(t):
+    return t.astimezone(UTC).isoformat(timespec="microseconds")
+
+def parse_time(value):
+    if not isinstance(value, str) or len(value) > 40:
+        raise ValueError("Invalid observed_at")
+    d = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if d.tzinfo is None:
+        raise ValueError("observed_at needs time zone")
+    return d.astimezone(UTC)
+
+def string(value, label, size=128):
+    if not isinstance(value, str) or not value.strip() or len(value) > size:
+        raise ValueError(f"Invalid {label}")
+    return value.strip()
+
+def identifier(value, label):
+    value = string(value, label)
+    if not ID.fullmatch(value):
+        raise ValueError(f"Invalid {label}")
+    return value
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+def validate(raw, required, current):
+    if not isinstance(raw, dict) or type(raw.get("schema_version")) is not int or raw["schema_version"] != 1:
+        raise ValueError("Expected schema_version 1")
+    if set(raw)-{"schema_version","host_id","report_id","observed_at","os_id","os_version","arch","running_kernel","status","repos","advisories"}:
+        raise ValueError("Unexpected report fields")
+    host = identifier(raw.get("host_id"), "host_id")
+    report = identifier(raw.get("report_id"), "report_id")
+    observed = parse_time(raw.get("observed_at"))
+    if observed > current + timedelta(minutes=5):
+        raise ValueError("observed_at is too far in the future")
+    os_id = identifier(raw.get("os_id"), "os_id")
+    os_version = string(raw.get("os_version"), "os_version", 32)
+    arch = identifier(raw.get("arch"), "arch")
+    kernel = string(raw.get("running_kernel", "unknown"), "running_kernel", 256)
+    declared = raw.get("status")
+    if declared not in ("complete", "partial", "failed"):
+        raise ValueError("Invalid status")
+    repos = raw.get("repos")
+    if not isinstance(repos, list) or len(repos)>100:
+        raise ValueError("Invalid repos")
+    by_repo = {}
+    for item in repos:
+        if not isinstance(item, dict):
+            raise ValueError("Invalid repository entry")
+        name = identifier(item.get("id"), "repo id")
+        state = item.get("state")
+        if state not in ("fresh", "skipped", "stale", "no_advisory_metadata", "failed"):
+            raise ValueError("Invalid repository state")
+        if name in by_repo:
+            raise ValueError("Duplicate repository")
+        by_repo[name] = state
+    complete_coverage = bool(required) and all(by_repo.get(r) == "fresh" for r in required) and all(v=="fresh" for v in by_repo.values())
+    status = declared if declared != "complete" or complete_coverage else "partial"
+    findings = raw.get("advisories")
+    if not isinstance(findings, list) or len(findings)>10000:
+        raise ValueError("Invalid advisories")
+    normalized = {}
+    for item in findings:
+        if not isinstance(item, dict):
+            raise ValueError("Invalid advisory")
+        aid = identifier(item.get("id"), "advisory id")
+        severity = item.get("severity", "Unknown")
+        if severity not in SEVERITIES:
+            raise ValueError("Invalid vendor severity")
+        pkgs, cves = item.get("packages", []), item.get("cves", [])
+        if not isinstance(pkgs, list) or len(pkgs)>1000 or not isinstance(cves,list) or len(cves)>1000:
+            raise ValueError("Invalid packages or CVEs")
+        p = {string(x,"package",256) for x in pkgs}
+        c = {string(x,"CVE",64) for x in cves}
+        if any(not CVE.fullmatch(v) for v in c):
+            raise ValueError("Invalid CVE")
+        parsed = normalized.setdefault(aid, {"id":aid, "severity":severity,"packages":set(),"cves":set()})
+        if parsed["severity"] != severity:
+            raise ValueError("Conflicting severity for advisory")
+        parsed["packages"].update(p); parsed["cves"].update(c)
+    advisories = [dict(x,packages=sorted(x["packages"]),cves=sorted(x["cves"])) for x in sorted(normalized.values(),key=lambda x:x["id"])]
+    return dict(schema_version=1,host_id=host,report_id=report,observed_at=stamp(observed),os_id=os_id,os_version=os_version,arch=arch,running_kernel=kernel,status=status,declared_status=declared,repos=[{"id":k,"state":v} for k,v in sorted(by_repo.items())],advisories=advisories)
+
+def connect(path):
+    conn=sqlite3.connect(path, timeout=10)
+    conn.row_factory=sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA busy_timeout=10000")
+    return conn
+
+def initialize(path):
+    Path(path).parent.mkdir(parents=True,exist_ok=True)
+    with connect(path) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.executescript(SCHEMA)
+
+def latest(db, host_id, complete=False, limit=1):
+    return db.execute("SELECT * FROM reports WHERE host_id=?"+(" AND status='complete'" if complete else "")+" ORDER BY observed DESC LIMIT ?",(host_id,limit)).fetchall()
+
+def ingest(db, host, raw, current):
+    required=json.loads(host["repos"])
+    report=validate(raw, required, current)
+    if report["host_id"] != host["id"]:
+        raise ValueError("Report host does not match enrolled host")
+    payload=json.dumps(report,sort_keys=True,separators=(",",":"))
+    fingerprint=digest(payload)
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        old=db.execute("SELECT fingerprint FROM reports WHERE host_id=? AND id=?",(host["id"],report["report_id"])).fetchone()
+        if old:
+            if old["fingerprint"] != fingerprint:
+                return "conflict",409
+            return "duplicate",200
+        prev=latest(db,host["id"])
+        if prev and report["observed_at"] <= prev[0]["observed"]:
+            return "out_of_order",409
+        db.execute("INSERT INTO reports VALUES (?,?,?,?,?,?,?)",(host["id"],report["report_id"],report["observed_at"],stamp(current),report["status"],payload,fingerprint))
+    return report["status"],201
+
+def summary(db,host,current,stale_hours):
+    attempt=latest(db,host["id"])
+    goods=latest(db,host["id"],True,2)
+    a=attempt[0] if attempt else None
+    good=goods[0] if goods else None
+    findings=json.loads(good["payload"])["advisories"] if good else []
+    detail=json.loads(a["payload"]) if a else {}
+    coverage={x["id"]:x["state"] for x in detail.get("repos",[])}
+    for r in json.loads(host["repos"]):
+        coverage.setdefault(r,"not_reported")
+    stale=bool(not a or (current-parse_time(a["received"])).total_seconds()>stale_hours*3600 or (current-parse_time(a["observed"])).total_seconds()>stale_hours*3600)
+    prior=json.loads(goods[1]["payload"])["advisories"] if len(goods)>1 else []
+    prior_ids={x["id"] for x in prior}; current_ids={x["id"] for x in findings}
+    return dict(id=host["id"],label=host["label"],status=a["status"] if a else "never",
+        stale=stale,observed=a["observed"] if a else None,received=a["received"] if a else None,
+        good_at=good["observed"] if good else None,good_received=good["received"] if good else None,
+        os=detail.get("os_id","unknown")+" "+detail.get("os_version",""),arch=detail.get("arch","unknown"),
+        running_kernel=detail.get("running_kernel","unknown"),coverage=coverage,findings=findings,
+        counts={s:sum(1 for x in findings if x["severity"]==s) for s in SEVERITIES},
+        added=sorted(current_ids-prior_ids) if len(goods)>1 else [],resolved=sorted(prior_ids-current_ids) if len(goods)>1 else [])
+
+def create_app(config=None):
+    app=Flask(__name__)
+    app.config.from_mapping(DATABASE=os.environ.get("ERRATALENS_DB","data/erratalens.sqlite3"),
+        ADMIN_PASSWORD=os.environ.get("ERRATALENS_ADMIN_PASSWORD",""),DEMO=os.environ.get("ERRATALENS_DEMO")=="1",
+        STALE_HOURS=24,MAX_CONTENT_LENGTH=2*1024*1024,NOW=now)
+    if config: app.config.update(config)
+    if not app.config["DEMO"] and len(app.config["ADMIN_PASSWORD"])<16:
+        raise RuntimeError("Set ERRATALENS_ADMIN_PASSWORD (16+ characters), or use local demo mode")
+    initialize(app.config["DATABASE"])
+    def db():
+        if "db" not in g: g.db=connect(app.config["DATABASE"])
+        return g.db
+    @app.teardown_appcontext
+    def close(_error):
+        if "db" in g: g.db.close()
+    @app.before_request
+    def protect():
+        if request.endpoint in ("report_api","register_api","health"): return
+        if app.config["DEMO"]:
+            if request.remote_addr not in ("127.0.0.1","::1"): abort(403)
+            return
+        auth=request.authorization
+        if not auth or auth.type!="basic" or auth.username!="admin" or not hmac.compare_digest(str(auth.password or "").encode(),app.config["ADMIN_PASSWORD"].encode()):
+            return Response("Authentication required",401,{"WWW-Authenticate":'Basic realm="ErrataLens"'})
+    @app.after_request
+    def headers(response):
+        response.headers["Cache-Control"]="no-store"
+        response.headers["X-Content-Type-Options"]="nosniff"
+        response.headers["X-Frame-Options"]="DENY"
+        response.headers["Referrer-Policy"]="no-referrer"
+        response.headers["Content-Security-Policy"]="default-src 'self'; style-src 'self'; script-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        return response
+    @app.get("/health")
+    def health():
+        db().execute("SELECT 1")
+        return {"status":"ok"}
+    @app.get("/")
+    def dashboard():
+        rows=db().execute("SELECT * FROM hosts ORDER BY label").fetchall()
+        hosts=[summary(db(),h,app.config["NOW"](),app.config["STALE_HOURS"]) for h in rows]
+        return render_template("dashboard.html",hosts=hosts,demo=app.config["DEMO"],severities=SEVERITIES,
+            total=sum(len(h["findings"]) for h in hosts),attention=sum(h["stale"] or h["status"]!="complete" for h in hosts))
+    @app.get("/hosts/<host_id>")
+    def host_detail(host_id):
+        host=db().execute("SELECT * FROM hosts WHERE id=?",(host_id,)).fetchone()
+        if not host: abort(404)
+        item=summary(db(),host,app.config["NOW"](),app.config["STALE_HOURS"])
+        history=db().execute("SELECT observed,received,status FROM reports WHERE host_id=? ORDER BY observed DESC LIMIT 20",(host_id,)).fetchall()
+        return render_template("host.html",h=item,history=history,demo=app.config["DEMO"])
+    @app.post("/api/v1/register")
+    def register_api():
+        # One-time, expiring credential is issued by an administrator.
+        if app.config["DEMO"]: abort(403)
+        if not request.is_json: return jsonify(error="JSON required"),415
+        raw=request.get_json(silent=True)
+        if not isinstance(raw,dict) or set(raw)!={"schema_version","agent_version"} or type(raw.get("schema_version")) is not int or raw["schema_version"]!=1:
+            return jsonify(error="Invalid registration"),400
+        try: identifier(raw.get("agent_version"),"agent_version")
+        except ValueError as e: return jsonify(error=str(e)),400
+        auth=request.authorization
+        token=auth.token if auth and auth.type=="bearer" else None
+        if not token: return jsonify(error="Unauthorized"),401
+        with db():
+            db().execute("BEGIN IMMEDIATE")
+            enrollment=db().execute("SELECT * FROM enrollments WHERE token_hash=?",(digest(token),)).fetchone()
+            if not enrollment or enrollment["expires"]<=stamp(app.config["NOW"]()):
+                return jsonify(error="Unauthorized"),401
+            host=db().execute("SELECT * FROM hosts WHERE id=?",(enrollment["host_id"],)).fetchone()
+            report_token=secrets.token_urlsafe(32)
+            db().execute("UPDATE hosts SET token_hash=? WHERE id=?",(digest(report_token),host["id"]))
+            db().execute("DELETE FROM enrollments WHERE token_hash=?",(digest(token),))
+        return jsonify(system_id=host["id"],token=report_token,required_repos=json.loads(host["repos"])),201
+    @app.post("/api/v1/reports")
+    def report_api():
+        # Demo is fixture-only. Live endpoint requires an individually enrolled host token.
+        if app.config["DEMO"]: abort(403)
+        if not request.is_json: return jsonify(error="JSON required"),415
+        raw=request.get_json(silent=True)
+        if not isinstance(raw,dict) or not isinstance(raw.get("host_id"),str): return jsonify(error="Invalid report"),400
+        host=db().execute("SELECT * FROM hosts WHERE id=?",(raw["host_id"],)).fetchone()
+        auth=request.authorization
+        token=auth.token if auth and auth.type=="bearer" else None
+        if not host or not host["token_hash"] or not token or not hmac.compare_digest(host["token_hash"],digest(token)):
+            return jsonify(error="Unauthorized"),401
+        try:
+            result,code=ingest(db(),host,raw,app.config["NOW"]())
+        except (ValueError,TypeError,OverflowError) as e:
+            return jsonify(error=str(e)),400
+        return jsonify(status=result),code
+    @app.cli.command("create-enrollment")
+    @click.option("--label",required=True)
+    @click.option("--repo",multiple=True,required=True,help="Required repository ID; repeat as needed")
+    @click.option("--hours",type=click.IntRange(1,168),default=24,show_default=True)
+    def create_enrollment(label,repo,hours):
+        """Generate a one-time registration credential for a new host."""
+        if app.config["DEMO"]: raise click.ClickException("Enrollment disabled in demo mode")
+        try:
+            label=string(label,"label",120)
+            repos=sorted(set(identifier(r,"repo") for r in repo))
+        except ValueError as e: raise click.ClickException(str(e))
+        host_id=str(uuid.uuid4())
+        token=secrets.token_urlsafe(32)
+        clock=app.config["NOW"]()
+        with db():
+            db().execute("INSERT INTO hosts VALUES (?,?,?,?,?)",(host_id,label,json.dumps(repos),None,stamp(clock)))
+            db().execute("INSERT INTO enrollments VALUES (?,?,?)",(digest(token),host_id,stamp(clock+timedelta(hours=hours))))
+        click.echo("Host ID: "+host_id)
+        click.echo("Registration token (shown once): "+token)
+    @app.cli.command("enroll")
+    @click.option("--host-id",required=True)
+    @click.option("--label",required=True)
+    @click.option("--repo",multiple=True,required=True,help="Required repository ID; repeat as needed")
+    def enroll(host_id,label,repo):
+        try:
+            host_id=identifier(host_id,"host_id")
+            label=string(label,"label",120)
+            repos=sorted(set(identifier(r,"repo") for r in repo))
+        except ValueError as e: raise click.ClickException(str(e))
+        token=secrets.token_urlsafe(32)
+        try:
+            with db():
+                db().execute("INSERT INTO hosts VALUES (?,?,?,?,?)",(host_id,label,json.dumps(repos),digest(token),stamp(now())))
+        except sqlite3.IntegrityError: raise click.ClickException("Host already exists")
+        click.echo("Token (shown only once; store securely): "+token)
+    @app.cli.command("rotate-token")
+    @click.argument("host_id")
+    def rotate_token(host_id):
+        if app.config["DEMO"]: raise click.ClickException("Token rotation disabled in demo mode")
+        token=secrets.token_urlsafe(32)
+        with db():
+            if db().execute("UPDATE hosts SET token_hash=? WHERE id=?",(digest(token),host_id)).rowcount!=1:
+                raise click.ClickException("Unknown host")
+            db().execute("DELETE FROM enrollments WHERE host_id=?",(host_id,))
+        click.echo("New token (shown only once; store securely): "+token)
+    @app.cli.command("revoke")
+    @click.argument("host_id")
+    def revoke(host_id):
+        with db():
+            if db().execute("UPDATE hosts SET token_hash=NULL WHERE id=?",(host_id,)).rowcount!=1:
+                raise click.ClickException("Unknown host")
+            db().execute("DELETE FROM enrollments WHERE host_id=?",(host_id,))
+        click.echo("Token revoked; historical reports retained.")
+    @app.cli.command("import-report")
+    @click.argument("path",type=click.Path(exists=True,dir_okay=False))
+    def import_report(path):
+        try:
+            with open(path,encoding="utf-8") as f: raw=json.load(f)
+            host=db().execute("SELECT * FROM hosts WHERE id=?",(raw["host_id"],)).fetchone()
+            if not host: raise ValueError("Unknown host; enroll first")
+            result,code=ingest(db(),host,raw,app.config["NOW"]())
+            if code>=400: raise ValueError(result)
+        except (ValueError,TypeError,KeyError) as e: raise click.ClickException(str(e))
+        click.echo(result)
+    @app.cli.command("seed-demo")
+    def seed_demo():
+        if not app.config["DEMO"]: raise click.ClickException("Set ERRATALENS_DEMO=1")
+        current=app.config["NOW"]()
+        specs=[("demo-web","Web VM","complete",0,True),("demo-db","Database VM","partial",0,True),
+               ("demo-worker","Worker VM","complete",2,True),("demo-lab","Lab VM","complete",0,False)]
+        for hid,label,status,days,pending in specs:
+            with db():
+                db().execute("INSERT OR IGNORE INTO hosts VALUES (?,?,?,?,?)",(hid,label,json.dumps(["baseos","appstream"]),None,stamp(current)))
+            if latest(db(),hid): continue
+            host=db().execute("SELECT * FROM hosts WHERE id=?",(hid,)).fetchone()
+            t=current-timedelta(days=days,minutes=20)
+            raw=dict(schema_version=1,host_id=hid,report_id=str(uuid.uuid4()),observed_at=stamp(t),os_id="almalinux",os_version="10",arch="x86_64",running_kernel="demo-kernel",status="complete",repos=[{"id":"baseos","state":"fresh"},{"id":"appstream","state":"fresh"}],advisories=[{"id":"ALSA:DEMO-001","severity":"Important","packages":["demo-package-1.0-2.x86_64"],"cves":["CVE-2099-0001"]}] if pending else [])
+            ingest(db(),host,raw,t)
+            if status=="partial":
+                raw.update(report_id=str(uuid.uuid4()),observed_at=stamp(t+timedelta(minutes=10)),repos=[{"id":"baseos","state":"fresh"},{"id":"appstream","state":"skipped"}],advisories=[])
+                ingest(db(),host,raw,t+timedelta(minutes=10))
+        click.echo("Synthetic demonstration hosts loaded. No systems were scanned.")
+    return app

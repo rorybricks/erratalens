@@ -1,0 +1,12 @@
+[Unit]
+Description=ErrataLens inventory upload
+Wants=network-online.target
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/erratalens-client --upload
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full

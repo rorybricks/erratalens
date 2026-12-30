@@ -1,0 +1,47 @@
+name: ErrataLens CI
+on:
+  pull_request:
+  push:
+    branches: [main, "develop/**"]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ['3.11', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -r server/requirements.txt
+      - name: Syntax check
+        run: python -m py_compile server/app.py server/wsgi.py client/erratalens-client.py
+      - name: Regression and synthetic integration tests
+        env:
+          PYTHONPATH: server
+        run: python -m unittest discover -s tests -v
+      - name: Agent CLI
+        run: |
+          python client/erratalens-client.py --version
+          python client/erratalens-client.py --help
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build local image (no push)
+        run: docker build -f server/Containerfile -t erratalens:ci .
+      - name: Container health
+        run: |
+          docker run -d --name erratalens-ci -e ERRATALENS_ADMIN_PASSWORD=ci-only-synthetic-password -p 127.0.0.1:18000:8000 erratalens:ci
+          for i in {1..20}; do
+            if curl -fsS http://127.0.0.1:18000/health; then exit 0; fi
+            sleep 1
+          done
+          docker logs erratalens-ci
+          exit 1
+      - name: Cleanup
+        if: always()
+        run: docker rm -f erratalens-ci || true
