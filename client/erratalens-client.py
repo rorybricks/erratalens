@@ -160,7 +160,10 @@ def default_repos(info, arch):
 def reboot_hint():
     """Only trust explicit DNF reboot hints. Other errors also exit with 1."""
     try:
-        result = command(["needs-restarting", "-r"])
+        try:
+            result = command(["needs-restarting", "-r"])
+        except FileNotFoundError:
+            result = command(["dnf", "needs-restarting", "-r"])
     except subprocess.CalledProcessError as exc:
         if exc.returncode == 1 and "Reboot is required" in (exc.stdout or ""):
             return {"reboot_required": True}
@@ -279,6 +282,8 @@ def main():
     if args.json:
         repos=args.repo or state.get("required_repos") or default_repos(os_info(), platform.machine())
         report=build_report(state.get("system_id","local-preview"),repos)
+        # The local preview has a stable key. The upload API accepts only booleans.
+        report.setdefault("reboot_required", None)
         # Full RPM inventory is for local inspection only, never sent to server.
         print(json.dumps({"report":report,"local_installed_packages":installed_packages()},indent=2))
         return

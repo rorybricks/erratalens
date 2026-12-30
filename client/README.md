@@ -51,3 +51,16 @@ Upgrade the server first. Starting with RPM release 0.1.0-2, the agent runs
 `needs-restarting -r` on supported hosts when available (provided by
 `dnf-utils` on EL9). It reports only recognized positive or negative results.
 Missing utilities and ambiguous errors leave reboot status unknown.
+
+From 0.1.0-3, inspect the local JSON preview with:
+
+```bash
+sudo erratalens-client --json | jq '.report.reboot_required'
+```
+
+The field is always present in the preview. It is `true` when a reboot is
+required, `false` when explicitly cleared, or `null` when unknown. If the
+standalone command is missing, the client tries `dnf needs-restarting -r`.
+For a null result, check the plugin with `sudo dnf needs-restarting -r`
+and install `dnf-plugins-core` if needed. Uploads omit unknown hints to
+remain compatible with the v1 API.

@@ -1,11 +1,12 @@
 Name: erratalens-client
 Version: 0.1.0
-Release: 2%{?dist}
+Release: 3%{?dist}
 Summary: ErrataLens inventory agent
 License: Apache-2.0
 Source0: %{name}-%{version}.tar.gz
 BuildArch: noarch
 Requires: python3, rpm, dnf, systemd
+Recommends: dnf-plugins-core
 %description
 Read-only enterprise Linux inventory agent.
 %prep
