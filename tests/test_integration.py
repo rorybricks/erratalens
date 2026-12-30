@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 import gzip
+import io
 import hashlib
 import importlib.util
 import json
@@ -50,6 +51,23 @@ class CollectorTests(unittest.TestCase):
             self.assertEqual(agent.reboot_hint(), {})
             run.side_effect = FileNotFoundError()
             self.assertEqual(agent.reboot_hint(), {})
+
+    def test_reboot_plugin_fallback(self):
+        result = subprocess.CompletedProcess([], 0, stdout="Reboot should not be necessary.")
+        with patch.object(agent, "command", side_effect=[FileNotFoundError(), result]) as run:
+            self.assertEqual(agent.reboot_hint(), {"reboot_required": False})
+            run.assert_called_with(["dnf", "needs-restarting", "-r"])
+
+    def test_json_always_includes_reboot_hint(self):
+        for value in (True, False, None):
+            payload = {} if value is None else {"reboot_required": value}
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as tmp, \
+                    patch("sys.argv", ["client", "--json", "--state", tmp+"/state", "--repo", "baseos"]), \
+                    patch.object(agent, "build_report", return_value=payload), \
+                    patch.object(agent, "installed_packages", return_value=[]), \
+                    patch("sys.stdout", new_callable=io.StringIO) as output:
+                agent.main()
+                self.assertIs(json.loads(output.getvalue())["report"]["reboot_required"], value)
 
     def test_metadata_and_list(self):
         state, rows=agent.check_repo("baseos",runner(f"{AID} Important/Sec. {PKG}\n"))
