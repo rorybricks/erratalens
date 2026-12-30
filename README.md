@@ -82,3 +82,18 @@ when the host can reach GHCR. The current head of `main` also updates
 
 Pull requests, development branches and manual runs build local artifacts
 without publishing. Only the publish job receives package write permission.
+
+## Published client RPM
+
+After the same checks pass on a push to `main`, CI publishes the tested
+AlmaLinux 9 RPM and `SHA256SUMS` to [GitHub Releases](https://github.com/rorybricks/erratalens/releases)
+as a prerelease tagged `client-el9-<full-commit-SHA>`. Reruns preserve
+existing releases. Pick the commit matching the server build and download
+both files into an empty directory. The checksum verifies file integrity.
+The RPM is unsigned.
+
+```bash
+sha256sum -c SHA256SUMS && sudo dnf install ./erratalens-client-*.noarch.rpm
+```
+
+Follow the [client instructions](client/README.md) before enabling the timer.

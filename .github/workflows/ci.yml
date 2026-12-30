@@ -107,3 +107,29 @@ jobs:
             docker tag "$image" "$repo:latest"
             docker push "$repo:latest"
           fi
+  publish-rpm:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [tests, rpm, container]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: erratalens-client-el9
+      - name: Publish tested client RPM and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          tag="client-el9-$COMMIT"
+          sha256sum erratalens-client-*.noarch.rpm > SHA256SUMS
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Keeping existing release $tag"
+          else
+            gh release create "$tag" --target "$COMMIT" --prerelease \
+              --title "ErrataLens EL9 client (${COMMIT:0:12})" \
+              --notes "Unsigned AlmaLinux 9 client RPM from main commit $COMMIT. Download both files and run sha256sum -c SHA256SUMS." \
+              erratalens-client-*.noarch.rpm SHA256SUMS
+          fi
