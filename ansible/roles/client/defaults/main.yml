@@ -1,0 +1,6 @@
+---
+erratalens_repo_url: https://rorybricks.github.io/erratalens/el9
+erratalens_server_host: "{{ groups['erratalens_servers'] | first }}"
+erratalens_user: erratalens
+erratalens_repos: [baseos, appstream, extras]
+erratalens_package_state: present

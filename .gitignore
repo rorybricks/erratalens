@@ -13,3 +13,5 @@ data/
 *.token
 state.json
 inventory.json
+/inventory.yml
+/credentials.yml

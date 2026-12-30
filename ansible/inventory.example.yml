@@ -1,0 +1,16 @@
+all:
+  vars:
+    erratalens_server_url: https://errata.example.org
+    erratalens_signing_fingerprint: REPLACE_WITH_PINNED_UPPERCASE_FINGERPRINT
+    erratalens_user: erratalens
+  children:
+    erratalens_servers:
+      hosts:
+        dashboard.example.org:
+    erratalens_clients:
+      hosts:
+        app.example.org:
+        db.example.org:
+          erratalens_repos:
+            - rhel-9-for-x86_64-baseos-rpms
+            - rhel-9-for-x86_64-appstream-rpms

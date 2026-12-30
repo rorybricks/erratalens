@@ -1,0 +1,142 @@
+---
+- name: Validate EL9, HTTPS and repository trust settings
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.os_family == 'RedHat'
+      - ansible_facts.distribution_major_version == '9'
+      - erratalens_server_url is match('^https://[^/@?#\s]+$')
+      - erratalens_repo_url is match('^https://[^\s]+$')
+      - erratalens_signing_fingerprint is match('^[A-F0-9]{40}$')
+      - erratalens_repos | length > 0
+      - erratalens_repos | reject('match', '^[A-Za-z0-9][A-Za-z0-9._:-]*$') | list | length == 0
+      - erratalens_package_state in ['present', 'latest']
+
+- name: Install key inspection tools
+  ansible.builtin.dnf:
+    name: gnupg2
+    state: present
+
+- name: Download candidate public key
+  ansible.builtin.get_url:
+    url: "{{ erratalens_repo_url }}/RPM-GPG-KEY-ErrataLens"
+    dest: /etc/pki/rpm-gpg/ErrataLens.candidate
+    mode: '0644'
+    force: true
+
+- name: Inspect all key fingerprints before trusting the file
+  ansible.builtin.command: gpg --batch --with-colons --show-keys /etc/pki/rpm-gpg/ErrataLens.candidate
+  register: erratalens_key
+  changed_when: false
+
+- name: Require only the pinned repository key
+  ansible.builtin.assert:
+    that:
+      - "erratalens_key.stdout | regex_findall('(?m)^fpr:::::::::([0-9A-F]+):') == [erratalens_signing_fingerprint]"
+
+- name: Install verified repository key
+  ansible.builtin.copy:
+    src: /etc/pki/rpm-gpg/ErrataLens.candidate
+    remote_src: true
+    dest: /etc/pki/rpm-gpg/RPM-GPG-KEY-ErrataLens
+    mode: '0644'
+
+- name: Trust package signatures from the pinned key
+  ansible.builtin.rpm_key:
+    key: /etc/pki/rpm-gpg/RPM-GPG-KEY-ErrataLens
+    fingerprint: ["{{ erratalens_signing_fingerprint }}"]
+
+- name: Configure the signed EL9 repository
+  ansible.builtin.yum_repository:
+    name: erratalens
+    description: ErrataLens EL9
+    baseurl: "{{ erratalens_repo_url }}/"
+    gpgkey: file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ErrataLens
+    gpgcheck: true
+    repo_gpgcheck: true
+    includepkgs: erratalens-client
+    enabled: true
+
+- name: Initialize DNF metadata verification
+  ansible.builtin.command: dnf -y --disablerepo=* --enablerepo=erratalens makecache
+  changed_when: false
+
+- name: Install client from signed repository
+  ansible.builtin.dnf:
+    name: erratalens-client
+    state: "{{ erratalens_package_state }}"
+
+- name: Check existing registration
+  ansible.builtin.stat:
+    path: /var/lib/erratalens/state.json
+  register: erratalens_state
+
+- name: Read registered endpoint without exposing credentials
+  ansible.builtin.command: erratalens-client --status
+  when: erratalens_state.stat.exists
+  register: erratalens_status
+  changed_when: false
+  no_log: true
+
+- name: Refuse to redirect an existing registration
+  ansible.builtin.assert:
+    that: (erratalens_status.stdout | from_json).server == erratalens_server_url
+  when: erratalens_state.stat.exists
+
+- name: Configure client
+  ansible.builtin.copy:
+    dest: /etc/erratalens/client.conf
+    mode: '0600'
+    content: |
+      [server]
+      url = {{ erratalens_server_url }}
+      registration_token_file = /etc/erratalens/registration.token
+
+- name: Register new clients
+  when: not erratalens_state.stat.exists
+  block:
+    - name: Check HTTPS before consuming an enrollment
+      ansible.builtin.uri:
+        url: "{{ erratalens_server_url }}/health"
+        follow_redirects: none
+
+    - name: Look up rootless Podman account on server
+      ansible.builtin.command:
+        argv: [id, -u, "{{ erratalens_user }}"]
+      delegate_to: "{{ erratalens_server_host }}"
+      register: erratalens_uid
+      changed_when: false
+
+    - name: Issue a unique one-time token on the server
+      ansible.builtin.command:
+        argv: "{{ ['podman', 'exec', 'erratalens', 'flask', '--app', 'app', 'create-enrollment', '--label', inventory_hostname] + (erratalens_repos | map('regex_replace', '^', '--repo=') | list) }}"
+      delegate_to: "{{ erratalens_server_host }}"
+      become: true
+      become_user: "{{ erratalens_user }}"
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ erratalens_uid.stdout }}"
+      register: erratalens_enrollment
+      no_log: true
+
+    - name: Stage private enrollment token
+      ansible.builtin.copy:
+        dest: /etc/erratalens/registration.token
+        mode: '0600'
+        content: "{{ erratalens_enrollment.stdout.split('Registration token (shown once): ')[1] | trim }}"
+      no_log: true
+      diff: false
+
+    - name: Exchange token for host credentials
+      ansible.builtin.command: erratalens-client --register
+      no_log: true
+  always:
+    - name: Remove temporary token after enrollment attempt
+      ansible.builtin.file:
+        path: /etc/erratalens/registration.token
+        state: absent
+
+- name: Schedule hourly reporting
+  ansible.builtin.systemd_service:
+    name: erratalens-client.timer
+    daemon_reload: true
+    enabled: true
+    state: started

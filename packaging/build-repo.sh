@@ -1,0 +1,36 @@
+#!/bin/bash
+# Run in a disposable EL9 container. Only the public site leaves the container.
+set -euo pipefail
+export GNUPGHOME
+GNUPGHOME=$(mktemp -d)
+case "$1" in
+  test)
+    gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key \
+      'ErrataLens disposable CI key' rsa2048 sign 1d
+    ;;
+  sign)
+    : "${SIGNING_FINGERPRINT:?Missing signing fingerprint}"
+    gpg --batch --import
+    ;;
+  *) exit 2 ;;
+esac
+key=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1=="fpr" {print $10; exit}')
+test -n "$key"
+if [[ $1 == sign ]]; then test "$key" = "$SIGNING_FINGERPRINT"; fi
+mkdir -p /site/el9
+cd /site/el9
+cp /input/erratalens-client-*.el9.noarch.rpm .
+gpg --armor --export "$key" > RPM-GPG-KEY-ErrataLens
+rpm --import RPM-GPG-KEY-ErrataLens
+rpmsign --define "_gpg_name $key" --define "__gpg /usr/bin/gpg" \
+  --define "_gpg_digest_algo sha256" --addsign ./*.rpm
+rpmkeys --checksig --verbose ./*.rpm | grep -i 'signature.*: OK'
+createrepo_c .
+gpg --batch --armor --detach-sign --digest-algo SHA256 --local-user "$key" repodata/repomd.xml
+gpg --verify repodata/repomd.xml.asc repodata/repomd.xml
+cp /erratalens.repo .
+# Exercise DNF with both checks on, including bootstrapping its metadata keyring.
+sed 's|^baseurl=.*|baseurl=file:///site/el9/|;s|^gpgkey=.*|gpgkey=file:///site/el9/RPM-GPG-KEY-ErrataLens|' \
+  erratalens.repo > /etc/yum.repos.d/erratalens.repo
+dnf -y --disablerepo='*' --enablerepo=erratalens install erratalens-client
+erratalens-client --version
