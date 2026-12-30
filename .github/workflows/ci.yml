@@ -42,8 +42,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build local image (no push)
-        run: make container quadlet
+      - name: Build server archive and matching Quadlet
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+            make container quadlet IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:sha-$GITHUB_SHA"
+          else
+            make container quadlet
+          fi
       - name: Validate rootless Quadlet
         run: |
           sudo apt-get update
@@ -69,3 +74,36 @@ jobs:
       - name: Cleanup
         if: always()
         run: docker rm -f erratalens-ci || true
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [tests, rpm, container]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    concurrency: publish-main
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: erratalens-server
+          path: dist
+      - name: Load the tested image
+        run: docker load -i dist/*.tar
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish commit and update latest for the current main branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          image="$repo:sha-$GITHUB_SHA"
+          docker push "$image"
+          docker pull "$image"
+          head_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [[ "$head_sha" == "$GITHUB_SHA" ]]; then
+            docker tag "$image" "$repo:latest"
+            docker push "$repo:latest"
+          fi

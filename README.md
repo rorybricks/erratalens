@@ -70,3 +70,15 @@ Podman creates the persistent volume `erratalens-data` on first use.
 The unit starts with the user manager. For startup at boot without login,
 enable lingering with `loginctl enable-linger "$USER"`.
 See the [server guide](server/README.md) for HTTPS and enrollment.
+
+## Published server image
+
+After the tests, RPM build and container checks pass on a push to `main`,
+GitHub Actions publishes the tested archive to GHCR as
+`ghcr.io/rorybricks/erratalens:sha-<full-commit-SHA>`. The Quadlet in that
+run's server bundle uses the same tag, so you can skip the archive load
+when the host can reach GHCR. The current head of `main` also updates
+`ghcr.io/rorybricks/erratalens:latest`. Version tags remain unchanged.
+
+Pull requests, development branches and manual runs build local artifacts
+without publishing. Only the publish job receives package write permission.
