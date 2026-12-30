@@ -1,0 +1,15 @@
+[Unit]
+Description=ErrataLens dashboard and reporting API
+
+[Container]
+Image=@IMAGE@
+ContainerName=erratalens
+EnvironmentFile=%h/erratalens.env
+PublishPort=127.0.0.1:8000:8000
+Volume=erratalens-data:/data:Z,U
+
+[Service]
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

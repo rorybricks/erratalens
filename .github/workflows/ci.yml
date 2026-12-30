@@ -1,5 +1,6 @@
 name: ErrataLens CI
 on:
+  workflow_dispatch:
   pull_request:
   push:
     branches: [main, "develop/**"]
@@ -27,21 +28,44 @@ jobs:
         run: |
           python client/erratalens-client.py --version
           python client/erratalens-client.py --help
+  rpm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make rpm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: erratalens-client-el9
+          path: dist/*.rpm
+          if-no-files-found: error
   container:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Build local image (no push)
-        run: docker build -f server/Containerfile -t erratalens:ci .
+        run: make container quadlet
+      - name: Validate rootless Quadlet
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y podman
+          QUADLET_UNIT_DIRS="$PWD/dist" /usr/lib/systemd/system-generators/podman-system-generator --user --dryrun > "$RUNNER_TEMP/unit"
+          grep -F 'erratalens.service' "$RUNNER_TEMP/unit"
       - name: Container health
         run: |
-          docker run -d --name erratalens-ci -e ERRATALENS_ADMIN_PASSWORD=ci-only-synthetic-password -p 127.0.0.1:18000:8000 erratalens:ci
+          docker run -d --name erratalens-ci -e ERRATALENS_ADMIN_PASSWORD=ci-only-synthetic-password -p 127.0.0.1:18000:8000 "$(sed -n 's/^Image=//p' dist/erratalens.container)"
           for i in {1..20}; do
             if curl -fsS http://127.0.0.1:18000/health; then exit 0; fi
             sleep 1
           done
           docker logs erratalens-ci
           exit 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: erratalens-server
+          path: |
+            dist/*.tar
+            dist/*.container
+          if-no-files-found: error
       - name: Cleanup
         if: always()
         run: docker rm -f erratalens-ci || true

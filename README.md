@@ -40,3 +40,33 @@ Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Original server starter
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+
+## Build and install
+
+Run `make` from the repository root with GNU Make and Docker BuildKit.
+The individual targets are `make rpm`, `make container` and `make quadlet`.
+GitHub Actions also provides the unsigned AlmaLinux 9 client RPM and a
+server bundle with the matching image archive and rootless Podman unit.
+Extract the artifacts into `dist/` to use these commands.
+
+On the client, run `sudo dnf install ./dist/erratalens-client-*.rpm`.
+Follow the [client instructions](client/README.md) to configure and enroll
+the agent before enabling its timer.
+
+On the server, use a single unprivileged account with Podman 5 and a systemd
+user session. Create `~/erratalens.env` with mode 0600 and one line setting
+`ERRATALENS_ADMIN_PASSWORD` to a unique password of at least 16 characters.
+Use the Quadlet instead of the manual Podman run command.
+
+```bash
+podman load -i dist/erratalens-0.1.0.tar
+install -Dm644 dist/erratalens.container ~/.config/containers/systemd/erratalens.container
+systemctl --user daemon-reload
+systemctl --user restart erratalens.service
+curl --retry 10 --retry-connrefused http://127.0.0.1:8000/health
+```
+
+Podman creates the persistent volume `erratalens-data` on first use.
+The unit starts with the user manager. For startup at boot without login,
+enable lingering with `loginctl enable-linger "$USER"`.
+See the [server guide](server/README.md) for HTTPS and enrollment.
