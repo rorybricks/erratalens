@@ -150,12 +150,19 @@ def os_info():
     return info
 
 
+def default_repos(info, arch):
+    if info.get("ID") == "rhel":
+        major = info.get("VERSION_ID", "").split(".")[0]
+        return ["rhel-"+major+"-for-"+arch+"-"+name+"-rpms" for name in ("baseos", "appstream")]
+    return ["baseos", "appstream", "extras"]
+
+
 def build_report(host_id,repos,checker=check_repo):
     repos=valid_repos(repos)
     info=os_info()
     coverage=[]; findings=[]
-    # Adapter targets AlmaLinux, not arbitrary package distributions.
-    supported = info.get("ID")=="almalinux" and info.get("VERSION_ID","").split(".")[0] in ("8","9","10")
+    # RHEL and AlmaLinux share the DNF4 advisory adapter.
+    supported = info.get("ID") in ("almalinux", "rhel") and info.get("VERSION_ID","").split(".")[0] in ("8","9","10")
     for repo in repos:
         state, rows = checker(repo) if supported else ("failed",[])
         coverage.append({"id":repo,"state":state})
@@ -254,7 +261,7 @@ def main():
         print("Local registration removed. Administrator must revoke the server token separately.")
         return
     if args.json:
-        repos=args.repo or state.get("required_repos") or ["baseos","appstream","extras"]
+        repos=args.repo or state.get("required_repos") or default_repos(os_info(), platform.machine())
         report=build_report(state.get("system_id","local-preview"),repos)
         # Full RPM inventory is for local inspection only, never sent to server.
         print(json.dumps({"report":report,"local_installed_packages":installed_packages()},indent=2))
