@@ -97,3 +97,11 @@ sha256sum -c SHA256SUMS && sudo dnf install ./erratalens-client-*.noarch.rpm
 ```
 
 Follow the [client instructions](client/README.md) before enabling the timer.
+
+## Signed DNF repository and Ansible
+
+See [repository setup and EL9 installation](packaging/README.md) for the
+GitHub Pages signing workflow and trust bootstrap. The separate GitHub
+Releases download above is unsigned. Use the [Ansible collection](ansible/README.md)
+to deploy the rootless server, configure the signed repository and enroll
+clients. CI builds the collection as the `erratalens-ansible` artifact.

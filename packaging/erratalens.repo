@@ -1,0 +1,8 @@
+[erratalens]
+name=ErrataLens EL9
+baseurl=https://rorybricks.github.io/erratalens/el9/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ErrataLens
+includepkgs=erratalens-client

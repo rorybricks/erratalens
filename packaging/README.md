@@ -1,0 +1,56 @@
+# Signed EL9 repository
+
+## One-time setup
+
+From a trusted Linux workstation with GnuPG and GitHub CLI authenticated
+as a repository admin, review and run the following from the project root
+before merging. This configures GitHub Pages for Actions deployments,
+which replace the entire Pages site for this repository. Do not use this
+workflow alongside another Pages site.
+
+```bash
+bash packaging/setup-pages.sh
+```
+
+The script creates a dedicated unencrypted RSA signing key in
+`~/.erratalens-signing` on first use. Keep this directory private, back it
+up encrypted offline and protect the revocation certificate. The private key
+is also stored as the Actions environment secret `ERRATALENS_SIGNING_KEY`
+in `rpm-signing`, restricted to the main branch. Protect main and review
+workflow changes. The script refuses to replace an existing signing secret.
+The public fingerprint is stored in the repository variable
+`ERRATALENS_SIGNING_FINGERPRINT`. Distribute it to administrators separately.
+
+A push to main runs tests and a disposable signing and DNF installation check.
+When the fingerprint is configured, CI signs the tested RPM, generates
+repository metadata and signs repomd.xml. A missing secret or fingerprint
+mismatch fails signing. Pages serves the current EL9 build at
+`https://rorybricks.github.io/erratalens/el9/`. If setup happens after merge,
+the next push to main activates deployment. Bump the RPM release or version
+when changing the client so DNF can detect upgrades. Historical GitHub release
+RPMs remain unsigned. Use Pages for signed packages.
+
+## Client installation
+
+Use the [Ansible collection](../ansible/README.md) or install manually.
+Replace the fingerprint below with the uppercase fingerprint supplied
+independently by the administrator. Use the reviewed repo definition in
+this checkout. Both RPM and metadata checks must stay enabled.
+
+```bash
+(
+  set -eu
+  expected=REPLACE_WITH_40_HEX_DIGITS
+  key=$(mktemp)
+  trap 'rm -f "$key"' EXIT
+  curl -fsSL https://rorybricks.github.io/erratalens/el9/RPM-GPG-KEY-ErrataLens -o "$key"
+  actual=$(gpg --batch --show-keys --with-colons "$key" | awk -F: '$1=="fpr"{print $10}')
+  test "$actual" = "$expected"
+  sudo install -m 0644 "$key" /etc/pki/rpm-gpg/RPM-GPG-KEY-ErrataLens
+  sudo rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-ErrataLens
+  sudo install -m 0644 packaging/erratalens.repo /etc/yum.repos.d/erratalens.repo
+  sudo dnf install erratalens-client
+)
+```
+
+Follow the [client enrollment guide](../client/README.md) after installation.

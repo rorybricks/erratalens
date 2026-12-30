@@ -1,0 +1,12 @@
+---
+- name: Deploy ErrataLens
+  hosts: erratalens_servers
+  become: true
+  roles:
+    - rorybricks.erratalens.server
+
+- name: Enroll ErrataLens clients
+  hosts: erratalens_clients
+  become: true
+  roles:
+    - rorybricks.erratalens.client

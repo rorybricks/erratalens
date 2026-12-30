@@ -1,0 +1,73 @@
+---
+- name: Validate server credentials
+  ansible.builtin.assert:
+    that:
+      - erratalens_admin_password is defined
+      - erratalens_admin_password | length >= 16
+      - erratalens_admin_password is match('^[!-~]+$')
+  no_log: true
+
+- name: Install Podman and support for switching users
+  ansible.builtin.dnf:
+    name: [podman, acl]
+    state: present
+
+- name: Create the rootless service account
+  ansible.builtin.user:
+    name: "{{ erratalens_user }}"
+    create_home: true
+  register: erratalens_account
+
+- name: Keep the user manager running after logout
+  ansible.builtin.command:
+    argv: [loginctl, enable-linger, "{{ erratalens_user }}"]
+    creates: "/var/lib/systemd/linger/{{ erratalens_user }}"
+
+- name: Start the user manager
+  ansible.builtin.systemd_service:
+    name: "user@{{ erratalens_account.uid }}.service"
+    state: started
+
+- name: Configure rootless Podman
+  become: true
+  become_user: "{{ erratalens_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ erratalens_account.uid }}"
+  block:
+    - name: Prepare Quadlet directory
+      ansible.builtin.file:
+        path: "{{ erratalens_account.home }}/.config/containers/systemd"
+        state: directory
+        mode: '0700'
+
+    - name: Protect dashboard credentials
+      ansible.builtin.copy:
+        dest: "{{ erratalens_account.home }}/erratalens.env"
+        content: "ERRATALENS_ADMIN_PASSWORD={{ erratalens_admin_password }}\n"
+        mode: '0600'
+      register: erratalens_env
+      no_log: true
+      diff: false
+
+    - name: Install the server Quadlet
+      ansible.builtin.template:
+        src: erratalens.container.j2
+        dest: "{{ erratalens_account.home }}/.config/containers/systemd/erratalens.container"
+        mode: '0644'
+      register: erratalens_unit
+
+    - name: Start or refresh the generated service
+      ansible.builtin.systemd_service:
+        name: erratalens.service
+        scope: user
+        daemon_reload: true
+        state: "{{ 'restarted' if erratalens_unit.changed or erratalens_env.changed else 'started' }}"
+
+- name: Wait for server health
+  ansible.builtin.uri:
+    url: http://127.0.0.1:8000/health
+    use_proxy: false
+  register: erratalens_health
+  until: erratalens_health.status == 200
+  retries: 30
+  delay: 2
