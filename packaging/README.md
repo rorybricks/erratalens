@@ -54,3 +54,8 @@ this checkout. Both RPM and metadata checks must stay enabled.
 ```
 
 Follow the [client enrollment guide](../client/README.md) after installation.
+
+Both the [Pages homepage](https://rorybricks.github.io/erratalens/) and
+[EL9 repository](https://rorybricks.github.io/erratalens/el9/) list the
+current signed package, public key, and metadata. The signing job generates
+both pages from the files in the same deployment.
