@@ -1,0 +1,5 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{% block title %}ErrataLens{% endblock %}</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
+<body><header><a class="brand" href="{{ url_for('dashboard') }}"><span class="mark">EL</span> ErrataLens</a><span class="sub">Linux security advisory visibility</span><span class="version">v0.1 · starter</span></header>
+<main>{% if demo %}<div class="demo">DEMO · Synthetic host reports only. No live systems were scanned.</div>{% endif %}{% block content %}{% endblock %}</main>
+<footer>Pending vendor security advisories in checked repositories. Report completeness does not establish that a host is secure.</footer></body></html>

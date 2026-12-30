@@ -1,0 +1,67 @@
+# ErrataLens server v0.1.0 (development)
+
+Flask, SQLite and Gunicorn. No live hosts are required for the local demo in the root README.
+
+## Configure and run
+
+Use a distinct database from the demo. From the repository root:
+
+```bash
+source .venv/bin/activate
+cd server
+unset ERRATALENS_DEMO
+export ERRATALENS_DB=data/live.sqlite3
+read -rsp 'Dashboard password (16+ characters): ' ERRATALENS_ADMIN_PASSWORD; echo
+export ERRATALENS_ADMIN_PASSWORD
+gunicorn --bind 127.0.0.1:8000 --workers 2 --threads 2 wsgi:app
+```
+
+Dashboard username: `admin`. Put Caddy or another trusted HTTPS reverse proxy in front before accessing from other machines. Do not send Basic credentials or bearer tokens over HTTP. Keep the server port loopback-bound. In development mode, the Flask dev server is local only.
+
+## Enroll one agent
+
+Under the same server configuration, create an individually scoped, single-use enrollment credential:
+
+```bash
+flask --app app create-enrollment --label 'Lab VM' --repo baseos --repo appstream --repo extras
+```
+
+Adjust repository IDs to the intended checked repositories on your host; confirm with DNF. The command displays the random host ID and a registration token once, valid 24 hours by default. Keep the token out of Git and logs; securely transfer it into `/etc/erratalens/registration.token` (mode 0600) on that machine. The agent exchanges it for a distinct report credential and receives the checked repo list. Reuse is rejected. No raw machine ID or complete RPM list is uploaded.
+
+To disable an existing or pending enrollment:
+
+```bash
+flask --app app revoke HOST_ID
+```
+
+Historical findings are retained. The agent's local unregister command does not revoke the server token. For exceptional manual setup, `enroll --host-id ... --label ... --repo ...` creates a report-token-only enrollment; `rotate-token HOST_ID` replaces its bearer token (manual update of client state required). If registration's response is lost, revoke the affected ID and create a fresh enrollment. Never commit actual credentials or inventory.
+
+## Container deployment template
+
+From repository root:
+
+```bash
+podman build -t erratalens:0.1.0 -f server/Containerfile .
+podman volume create erratalens-data
+# Create a protected ~/erratalens.env file containing ERRATALENS_ADMIN_PASSWORD.
+podman run -d --name erratalens \
+  --env-file "$HOME/erratalens.env" \
+  -p 127.0.0.1:8000:8000 \
+  -v erratalens-data:/data:Z,U \
+  erratalens:0.1.0
+```
+
+Use the same rootless Podman account. Use `podman exec erratalens flask --app app create-enrollment ...` to enroll hosts. Configure your existing Caddy HTTPS reverse proxy for the loopback address, choosing another port if 8000 is occupied. No image is published by this PR.
+
+## Reporting behavior
+
+- Last attempted report and last complete snapshot are independent.
+- Explicit repository scope is configured at enrollment. A claimed complete report is downgraded if any required repo is missing, skipped, stale, failed or without advisory metadata.
+- Duplicate advisory IDs are merged per host; duplicates/out-of-order reports cannot overwrite newer observations.
+- A complete empty report clears prior findings and states that no pending advisories were found in checked repositories. A partial/failed refresh never clears prior findings.
+- Stale observation or receipt time (24h default) is shown without erasing findings.
+- Running kernel is inventory only, not a reboot signal.
+
+SQLite uses WAL. Back up via SQLite online backup API, not by copying an active main database file alone; test restore off-host. Automatic backup, report retention, multi-user access, rate limiting, and real deployment hardening are not yet implemented. Use for development on a trusted network only.
+
+Read [the API contract](../docs/api.md) and [agent instructions](../client/README.md). Original starter portions retain the MIT notice linked at repository root; new contributions are Apache-2.0.

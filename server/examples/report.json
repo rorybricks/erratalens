@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "host_id": "lab-01",
+  "report_id": "synthetic-01",
+  "observed_at": "2026-01-01T10:00:00Z",
+  "os_id": "almalinux",
+  "os_version": "10",
+  "arch": "x86_64",
+  "running_kernel": "synthetic-kernel",
+  "status": "complete",
+  "repos": [
+    {"id": "baseos", "state": "fresh"},
+    {"id": "appstream", "state": "fresh"}
+  ],
+  "advisories": [
+    {"id": "ALSA:DEMO-001", "severity": "Important", "packages": ["example-1.0-2.x86_64"], "cves": ["CVE-2099-0001"]}
+  ]
+}

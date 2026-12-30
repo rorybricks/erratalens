@@ -1,0 +1,119 @@
+# SPDX-License-Identifier: Apache-2.0
+# Original starter portions: MIT; see LICENSES/MIT-starter.txt.
+import copy
+import json
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from app import create_app, connect, digest, stamp, summary
+
+class AppTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.path=str(Path(self.temp.name)/"test.sqlite")
+        self.clock=datetime(2026,1,1,12,tzinfo=timezone.utc)
+        self.token="synthetic-host-token"
+        self.app=create_app({"TESTING":True,"DATABASE":self.path,"ADMIN_PASSWORD":"synthetic-admin-password","NOW":lambda:self.clock})
+        self.client=self.app.test_client()
+        self.auth={"Authorization":"Bearer "+self.token}
+        self.admin={"Authorization":"Basic YWRtaW46c3ludGhldGljLWFkbWluLXBhc3N3b3Jk"}
+        with connect(self.path) as db:
+            db.execute("INSERT INTO hosts VALUES (?,?,?,?,?)",("lab","Lab VM",json.dumps(["baseos","appstream"]),digest(self.token),stamp(self.clock)))
+        self.raw={"schema_version":1,"host_id":"lab","report_id":"r1","observed_at":stamp(self.clock),"os_id":"almalinux","os_version":"10","arch":"x86_64","running_kernel":"demo","status":"complete","repos":[{"id":"baseos","state":"fresh"},{"id":"appstream","state":"fresh"}],"advisories":[{"id":"ALSA:DEMO-1","severity":"Important","packages":["package-a-1"],"cves":["CVE-2099-0001"]},{"id":"ALSA:DEMO-1","severity":"Important","packages":["package-b-1"],"cves":["CVE-2099-0001"]}]}
+
+    def tearDown(self):
+        self.temp.cleanup()
+    def state(self):
+        with connect(self.path) as db:
+            return summary(db,db.execute("SELECT * FROM hosts WHERE id='lab'").fetchone(),self.clock,24)
+    def send(self, raw=None,headers=None):
+        return self.client.post("/api/v1/reports",json=raw if raw is not None else self.raw,headers=self.auth if headers is None else headers)
+    def next(self, **kw):
+        report=copy.deepcopy(self.raw)
+        self.clock+=timedelta(minutes=30)
+        report.update(report_id="r"+str(self.clock.hour)+str(self.clock.minute),observed_at=stamp(self.clock))
+        report.update(kw)
+        return report
+    def test_deduplicate_host_advisory(self):
+        self.assertEqual(self.send().status_code,201)
+        f=self.state()["findings"]
+        self.assertEqual(len(f),1)
+        self.assertEqual(f[0]["packages"],["package-a-1","package-b-1"])
+        self.assertEqual(f[0]["cves"],["CVE-2099-0001"])
+        self.assertEqual(self.client.get("/",headers=self.admin).status_code,200)
+        page=self.client.get("/hosts/lab",headers=self.admin)
+        self.assertIn(b"ALSA:DEMO-1",page.data)
+    def test_skipped_repo_never_clears(self):
+        self.send()
+        r=self.next(advisories=[],repos=[{"id":"baseos","state":"fresh"},{"id":"appstream","state":"skipped"}])
+        self.assertEqual(self.send(r).json["status"],"partial")
+        state=self.state()
+        self.assertEqual(state["status"],"partial")
+        self.assertEqual(len(state["findings"]),1)
+        self.assertIn(b"Coverage incomplete",self.client.get("/",headers=self.admin).data)
+    def test_complete_empty_clears(self):
+        self.send()
+        self.assertEqual(self.send(self.next(advisories=[])).json["status"],"complete")
+        state=self.state()
+        self.assertEqual(state["findings"],[])
+        self.assertEqual(state["resolved"],["ALSA:DEMO-1"])
+        self.assertIn(b"No pending security advisories in checked repositories",self.client.get("/",headers=self.admin).data)
+    def test_stale_keeps_findings(self):
+        self.send()
+        self.clock+=timedelta(hours=25)
+        self.assertTrue(self.state()["stale"])
+        self.assertEqual(len(self.state()["findings"]),1)
+    def test_duplicate_and_out_of_order(self):
+        self.send()
+        self.assertEqual(self.send().json["status"],"duplicate")
+        changed=copy.deepcopy(self.raw);changed["advisories"]=[]
+        self.assertEqual(self.send(changed).status_code,409)
+        self.assertEqual(self.send(self.next()).status_code,201)
+        previous=copy.deepcopy(self.raw);previous["report_id"]="old"
+        self.assertEqual(self.send(previous).json["status"],"out_of_order")
+        self.assertEqual(len(self.state()["findings"]),1)
+    def test_missing_and_no_metadata(self):
+        self.send()
+        self.assertEqual(self.send(self.next(advisories=[],repos=[{"id":"baseos","state":"fresh"}])).json["status"],"partial")
+        self.assertEqual(self.send(self.next(advisories=[],repos=[{"id":"baseos","state":"fresh"},{"id":"appstream","state":"no_advisory_metadata"}])).json["status"],"partial")
+        self.assertEqual(len(self.state()["findings"]),1)
+    def test_failed_never_clears(self):
+        self.send()
+        self.assertEqual(self.send(self.next(status="failed",repos=[],advisories=[])).json["status"],"failed")
+        self.assertEqual(len(self.state()["findings"]),1)
+    def test_never_reported_and_failed_first(self):
+        self.assertIsNone(self.state()["good_at"])
+        self.assertEqual(self.send(self.next(status="failed",repos=[],advisories=[])).json["status"],"failed")
+        self.assertIsNone(self.state()["good_at"])
+        self.assertIn(b"Unknown",self.client.get("/",headers=self.admin).data)
+    def test_reject_unauthorized_hosts_and_revoked_token(self):
+        self.assertEqual(self.send(headers={}).status_code,401)
+        self.assertEqual(self.send(headers={"Authorization":"Bearer wrong"}).status_code,401)
+        other=copy.deepcopy(self.raw);other["host_id"]="not-enrolled"
+        self.assertEqual(self.send(other).status_code,401)
+        with connect(self.path) as db: db.execute("UPDATE hosts SET token_hash=NULL")
+        self.assertEqual(self.send().status_code,401)
+        self.assertEqual(self.client.get("/").status_code,401)
+    def test_rotate_token(self):
+        result=self.app.test_cli_runner().invoke(args=["rotate-token","lab"])
+        self.assertEqual(result.exit_code,0,result.output)
+        new=result.output.strip().split(": ",1)[1]
+        self.assertEqual(self.send().status_code,401)
+        self.assertEqual(self.send(headers={"Authorization":"Bearer "+new}).status_code,201)
+    def test_validation(self):
+        for bad in [dict(observed_at="2026-01-01"),dict(schema_version=2),dict(status="ok"),dict(os_version=""),dict(observed_at=stamp(self.clock+timedelta(days=2))),dict(repos=[{"id":"baseos","state":"bogus"}])]:
+            with self.subTest(bad=bad):
+                r=copy.deepcopy(self.raw);r.update(bad)
+                self.assertEqual(self.send(r).status_code,400)
+        self.assertEqual(self.state()["status"],"never")
+    def test_demo_seed_and_block_ingest(self):
+        demo=create_app({"TESTING":True,"DATABASE":str(Path(self.temp.name)/"demo.sqlite"),"DEMO":True,"NOW":lambda:self.clock})
+        self.assertEqual(demo.test_cli_runner().invoke(args=["seed-demo"]).exit_code,0)
+        client=demo.test_client()
+        self.assertIn(b"Synthetic host reports only",client.get("/").data)
+        self.assertIn(b"Coverage incomplete",client.get("/").data)
+        self.assertEqual(client.post("/api/v1/reports",json=self.raw).status_code,403)
+        self.assertEqual(client.get("/",environ_overrides={"REMOTE_ADDR":"192.0.2.1"}).status_code,403)
+
+if __name__=="__main__": unittest.main()

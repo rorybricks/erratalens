@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Read-only ErrataLens collector. DNF4 adapter is deliberately fail-closed."""
+import argparse
+import bz2
+import configparser
+import datetime
+import gzip
+import hashlib
+import json
+import lzma
+import os
+import platform
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import urllib.request
+import urllib.parse
+import uuid
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+VERSION = "0.1.0"
+REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+ROW = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._:-]{0,127})\s+(Critical|Important|Moderate|Low|Unknown)/Sec\.\s+(\S+)$")
+CVE = re.compile(r"^CVE-[0-9]{4}-[0-9]{4,}$")
+LIMIT = 64 * 1024 * 1024
+
+
+def timestamp():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+
+def command(args):
+    return subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          encoding="utf-8", errors="strict", timeout=300,
+                          env=dict(os.environ, LC_ALL="C"), check=True)
+
+
+def valid_repos(values):
+    if not isinstance(values, list) or not values or len(values)>100 or any(not isinstance(r,str) or not REPO.fullmatch(r) for r in values):
+        raise ValueError("Provide explicit repository IDs without globs")
+    return sorted(set(values))
+
+
+def parse_listing(output):
+    """Parse only the documented DNF4 quiet table, never guess at other output."""
+    found = {}
+    for line in output.splitlines():
+        if not line.strip():
+            continue
+        match = ROW.fullmatch(line.strip())
+        if not match:
+            raise ValueError("Unexpected DNF advisory output")
+        aid, severity, package = match.groups()
+        entry = found.setdefault(aid, {"id":aid,"severity":severity,"packages":set(),"cves":set()})
+        if entry["severity"] != severity:
+            raise ValueError("Conflicting advisory severity")
+        entry["packages"].add(package)
+    return found
+
+
+def tag(element):
+    return element.tag.rsplit("}",1)[-1]
+
+
+def verify_metadata(cache):
+    """Ensure this isolated DNF invocation actually acquired updateinfo, and read CVEs."""
+    manifests = list(cache.rglob("repomd.xml"))
+    if len(manifests)!=1:
+        raise ValueError("Cannot verify repository coverage")
+    manifest = manifests[0]
+    root = ET.parse(manifest).getroot()
+    data = [elem for elem in root if tag(elem)=="data" and elem.attrib.get("type")=="updateinfo"]
+    if not data:
+        return None
+    if len(data)!=1:
+        raise ValueError("Ambiguous updateinfo metadata")
+    entry = data[0]
+    loc = next((e for e in entry if tag(e)=="location"),None)
+    checksum = next((e for e in entry if tag(e)=="checksum"),None)
+    if loc is None or checksum is None or checksum.attrib.get("type") not in ("sha256","sha512") or not checksum.text:
+        raise ValueError("Cannot verify updateinfo checksum")
+    path = (manifest.parent.parent / loc.attrib.get("href","")).resolve()
+    if cache.resolve() not in path.parents or not path.is_file() or path.stat().st_size>LIMIT:
+        raise ValueError("Updateinfo metadata unavailable")
+    raw_hash = hashlib.new(checksum.attrib["type"])
+    with path.open("rb") as stream:
+        for chunk in iter(lambda:stream.read(65536), b""):
+            raw_hash.update(chunk)
+    if raw_hash.hexdigest().lower()!=checksum.text.strip().lower():
+        raise ValueError("Updateinfo checksum mismatch")
+    opener = {".gz":gzip.open,".bz2":bz2.open,".xz":lzma.open,".xml":open}.get(path.suffix)
+    if opener is None:
+        raise ValueError("Unsupported updateinfo compression")
+    with opener(path,"rb") as stream:
+        data_bytes = stream.read(LIMIT+1)
+    if len(data_bytes)>LIMIT:
+        raise ValueError("Updateinfo metadata exceeds limit")
+    root = ET.fromstring(data_bytes)
+    if tag(root)!="updates":
+        raise ValueError("Unexpected updateinfo root")
+    refs = {}
+    for update in root:
+        if tag(update)!="update": continue
+        aid = next((e.text for e in update if tag(e)=="id"),None)
+        if not aid: continue
+        cves = {e.attrib["id"] for e in update.iter() if tag(e)=="reference" and e.attrib.get("type","").lower()=="cve" and CVE.fullmatch(e.attrib.get("id",""))}
+        refs.setdefault(aid,set()).update(cves)
+    return refs
+
+
+def check_repo(repo, runner=command):
+    """Run DNF4 for one explicit repo with a fresh private cache; errors are not empty results."""
+    if not REPO.fullmatch(repo):
+        raise ValueError("Invalid repository ID")
+    with tempfile.TemporaryDirectory(prefix="erratalens-dnf-") as directory:
+        cache=Path(directory)
+        args=["dnf","-q","--refresh","--setopt=color=never","--setopt=cacheonly=False",
+              "--setopt=cachedir="+str(cache),"--disablerepo=*","--enablerepo="+repo,
+              "--setopt="+repo+".skip_if_unavailable=False",
+              "updateinfo","list","--security","--available"]
+        try:
+            result=runner(args)
+            # Quiet mode should emit only rows on stdout. Unexpected warnings can
+            # indicate incomplete metadata or plugins; do not mark as complete.
+            if result.stderr.strip():
+                return "failed", []
+            refs=verify_metadata(cache)
+            if refs is None:
+                return "no_advisory_metadata", []
+            found=parse_listing(result.stdout)
+            for aid,item in found.items():
+                if aid not in refs:
+                    raise ValueError("Listed advisory missing from checked metadata")
+                item["cves"].update(refs[aid])
+            return "fresh", [dict(item,packages=sorted(item["packages"]),cves=sorted(item["cves"])) for _,item in sorted(found.items())]
+        except (OSError,ValueError,subprocess.SubprocessError,ET.ParseError,EOFError):
+            return "failed", []
+
+
+def os_info():
+    info={}
+    for line in Path("/etc/os-release").read_text().splitlines():
+        if "=" in line and not line.startswith("#"):
+            key,value=line.split("=",1)
+            info[key]=value.strip('"\'')
+    return info
+
+
+def build_report(host_id,repos,checker=check_repo):
+    repos=valid_repos(repos)
+    info=os_info()
+    coverage=[]; findings=[]
+    # Adapter targets AlmaLinux, not arbitrary package distributions.
+    supported = info.get("ID")=="almalinux" and info.get("VERSION_ID","").split(".")[0] in ("8","9","10")
+    for repo in repos:
+        state, rows = checker(repo) if supported else ("failed",[])
+        coverage.append({"id":repo,"state":state})
+        findings.extend(rows)
+    fresh=sum(r["state"]=="fresh" for r in coverage)
+    status="complete" if fresh==len(repos) else ("partial" if fresh else "failed")
+    # Conflicting vendor severity across repos is incomplete, not a clean report.
+    merged={}
+    for item in findings:
+        row=merged.setdefault(item["id"],{"id":item["id"],"severity":item["severity"],"packages":set(),"cves":set()})
+        if item["severity"] != row["severity"]:
+            status="partial"; row["severity"]="Unknown"
+        row["packages"].update(item["packages"]); row["cves"].update(item["cves"])
+    if status=="partial" and fresh==len(repos):
+        # Server respects declared partial status even when every repo was contacted.
+        pass
+    return dict(schema_version=1,host_id=host_id,report_id=str(uuid.uuid4()),
+                observed_at=timestamp(),os_id=info.get("ID","unknown"),
+                os_version=info.get("VERSION_ID","unknown"),arch=platform.machine(),
+                running_kernel=platform.release(),status=status,repos=coverage,
+                advisories=[dict(row,packages=sorted(row["packages"]),cves=sorted(row["cves"])) for _,row in sorted(merged.items())])
+
+
+def installed_packages():
+    result=command(["rpm","-qa","--qf","%{NAME}\\t%{EPOCH}\\t%{VERSION}\\t%{RELEASE}\\t%{ARCH}\\n"])
+    rows=[]
+    for line in result.stdout.splitlines():
+        name,epoch,version,release,arch=line.split("\t")
+        rows.append(dict(name=name,epoch=0 if epoch=="(none)" else int(epoch),version=version,release=release,arch=arch))
+    return rows
+
+
+def request(base,endpoint,payload,token):
+    parsed=urllib.parse.urlsplit(base)
+    if parsed.scheme!="https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise ValueError("Server must be an HTTPS URL without credentials, query or fragment")
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self,*args,**kwargs): return None
+    req=urllib.request.Request(base.rstrip("/")+endpoint,data=json.dumps(payload).encode(),
+        headers={"Content-Type":"application/json","Authorization":"Bearer "+token},method="POST")
+    with urllib.request.build_opener(NoRedirect()).open(req,timeout=60) as response:
+        raw=response.read(1048577)
+        if len(raw)>1048576: raise ValueError("Response too large")
+        return json.loads(raw) if raw else {}
+
+
+def read_private(path):
+    if stat.S_IMODE(path.stat().st_mode)&0o077:
+        raise ValueError("Credential/state file must not be group/world accessible")
+    return path.read_text()
+
+
+def save(path,data):
+    path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+    fd,tmp=tempfile.mkstemp(dir=str(path.parent))
+    try:
+        with os.fdopen(fd,"w") as stream:
+            json.dump(data,stream); stream.flush(); os.fsync(stream.fileno())
+        os.replace(tmp,str(path))
+    finally:
+        if os.path.exists(tmp): os.unlink(tmp)
+
+
+def enroll(base,registration_token):
+    result=request(base,"/api/v1/register",{"schema_version":1,"agent_version":VERSION},registration_token)
+    if not isinstance(result.get("token"),str) or not result["token"] or not isinstance(result.get("system_id"),str) or not REPO.fullmatch(result["system_id"]):
+        raise ValueError("Invalid registration response")
+    return {"token":result["token"],"system_id":result["system_id"],"server":base,"required_repos":valid_repos(result.get("required_repos"))}
+
+
+def upload(state,checker=check_repo):
+    payload=build_report(state["system_id"],state["required_repos"],checker)
+    result=request(state["server"],"/api/v1/reports",payload,state["token"])
+    if result.get("status") not in ("complete","partial","failed","duplicate"):
+        raise ValueError("Unexpected upload response")
+    return payload,result["status"]
+
+
+def main():
+    parser=argparse.ArgumentParser(description="ErrataLens advisory agent")
+    parser.add_argument("--config",default="/etc/erratalens/client.conf")
+    parser.add_argument("--state",default="/var/lib/erratalens/state.json")
+    parser.add_argument("--repo",action="append",help="Required repository for local JSON preview; repeat")
+    group=parser.add_mutually_exclusive_group(required=True)
+    for action in ("register","upload","status","unregister","json"):
+        group.add_argument("--"+action,action="store_true")
+    group.add_argument("--version",action="version",version=VERSION)
+    args=parser.parse_args()
+    path=Path(args.state)
+    state=json.loads(read_private(path)) if path.exists() else {}
+    if args.status:
+        print(json.dumps({k:v for k,v in state.items() if k!="token"},indent=2) if state else "Not registered")
+        return
+    if args.unregister:
+        if path.exists(): path.unlink()
+        print("Local registration removed. Administrator must revoke the server token separately.")
+        return
+    if args.json:
+        repos=args.repo or state.get("required_repos") or ["baseos","appstream","extras"]
+        report=build_report(state.get("system_id","local-preview"),repos)
+        # Full RPM inventory is for local inspection only, never sent to server.
+        print(json.dumps({"report":report,"local_installed_packages":installed_packages()},indent=2))
+        return
+    cfg=configparser.ConfigParser(interpolation=None)
+    cfg.read(args.config)
+    base=cfg.get("server","url")
+    if args.register:
+        if state: raise ValueError("Already registered")
+        token=read_private(Path(cfg.get("server","registration_token_file"))).strip()
+        if not token: raise ValueError("Empty registration token")
+        save(path,enroll(base,token)); print("Registered"); return
+    if not state or state["server"]!=base: raise ValueError("Register with configured server first")
+    payload,status=upload(state)
+    state["last_upload"]=payload["observed_at"]
+    state["last_report_status"]=status
+    save(path,state)
+    print("Report uploaded: "+status)
+    if status in ("partial","failed"): sys.exit(2)
+
+
+if __name__=="__main__":
+    try: main()
+    except (OSError,ValueError,KeyError,configparser.Error,subprocess.SubprocessError) as exc:
+        # Keep server URLs, credentials and captured DNF output out of logs.
+        print("ErrataLens: "+type(exc).__name__+" (check configuration or collection status)",file=sys.stderr)
+        sys.exit(1)

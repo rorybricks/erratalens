@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block content %}
+<div class="intro"><div><p class="eyebrow">FLEET OVERVIEW</p><h1>Security advisories</h1><p>Review outstanding advisories and collection health.</p></div></div>
+<div class="metrics">
+ <div><small>Enrolled hosts</small><strong>{{ hosts|length }}</strong></div>
+ <div><small>Last-good pending advisories</small><strong>{{ total }}</strong><span>Host-advisory pairs</span></div>
+ <div><small>Reporting needs attention</small><strong>{{ attention }}</strong><span>Missing, stale or incomplete</span></div>
+</div>
+<section class="panel"><div class="panel-title"><h2>Hosts</h2><p>Counts are from the last complete report, not a failed refresh.</p></div>
+{% if hosts %}<div class="scroll"><table><thead><tr><th>Hostname</th><th>Reporting status</th><th>Pending</th><th>Vendor severity</th><th>Last complete check (UTC)</th></tr></thead><tbody>
+{% for h in hosts %}<tr>
+<td><a class="host" href="{{ url_for('host_detail',host_id=h.id) }}">{{ h.label }}</a><small>{{ h.os }} · {{ h.arch }}</small></td>
+<td>{% if h.status=='complete' %}<span class="badge good">Complete</span>{% elif h.status=='partial' %}<span class="badge warn">Coverage incomplete</span>{% elif h.status=='failed' %}<span class="badge danger">Check failed</span>{% else %}<span class="badge muted">No report</span>{% endif %}{% if h.stale %}<span class="badge warn">Stale / missing</span>{% endif %}</td>
+<td>{% if h.good_at %}<strong>{{ h.findings|length }}</strong>{% if h.findings|length==0 %}<small>No pending security advisories in checked repositories</small>{% endif %}{% else %}Unknown{% endif %}</td>
+<td>{% if h.good_at %}{% for s,n in h.counts.items() if n %}<span class="badge {{ 'danger' if s=='Critical' else 'warn' if s=='Important' else 'muted' }}">{{ n }} {{ s }}</span>{% else %}<span class="mutedtext">None</span>{% endfor %}{% else %}Unknown{% endif %}</td>
+<td>{% if h.good_at %}{{ h.good_at[:16]|replace('T',' ') }}{% else %}Never{% endif %}</td>
+</tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty">No enrolled hosts yet. Use the enrollment command in the README or seed the demo database.</div>{% endif %}
+</section>
+{% endblock %}
