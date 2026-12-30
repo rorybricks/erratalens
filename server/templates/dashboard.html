@@ -1,18 +1,79 @@
-{% extends "base.html" %}{% block content %}
-<div class="intro"><div><p class="eyebrow">FLEET OVERVIEW</p><h1>Security advisories</h1><p>Review outstanding advisories and collection health.</p></div></div>
-<div class="metrics">
- <div><small>Enrolled hosts</small><strong>{{ hosts|length }}</strong></div>
- <div><small>Last-good pending advisories</small><strong>{{ total }}</strong><span>Host-advisory pairs</span></div>
- <div><small>Reporting needs attention</small><strong>{{ attention }}</strong><span>Missing, stale or incomplete</span></div>
+{% extends "base.html" %}
+{% block content %}
+<div class="row heading">
+  <div><h1>Fleet overview</h1><p>Security advisories and patch compliance · {{ generated }} UTC</p></div>
+  <div class="exports">
+    {% for fmt in ['csv','pdf'] %}
+    <a class="button" href="{{ url_for('dashboard', fmt=fmt, **filters) }}">
+      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M10 1v12m-5-5 5 5 5-5M2 13v5h16v-5"/></svg>
+      Export {{ fmt|upper }}</a>
+    {% endfor %}
+  </div>
 </div>
-<section class="panel"><div class="panel-title"><h2>Hosts</h2><p>Counts are from the last complete report, not a failed refresh.</p></div>
-{% if hosts %}<div class="scroll"><table><thead><tr><th>Hostname</th><th>Reporting status</th><th>Pending</th><th>Vendor severity</th><th>Last complete check (UTC)</th></tr></thead><tbody>
-{% for h in hosts %}<tr>
-<td><a class="host" href="{{ url_for('host_detail',host_id=h.id) }}">{{ h.label }}</a><small>{{ h.os }} · {{ h.arch }}</small></td>
-<td>{% if h.status=='complete' %}<span class="badge good">Complete</span>{% elif h.status=='partial' %}<span class="badge warn">Coverage incomplete</span>{% elif h.status=='failed' %}<span class="badge danger">Check failed</span>{% else %}<span class="badge muted">No report</span>{% endif %}{% if h.stale %}<span class="badge warn">Stale / missing</span>{% endif %}</td>
-<td>{% if h.good_at %}<strong>{{ h.findings|length }}</strong>{% if h.findings|length==0 %}<small>No pending security advisories in checked repositories</small>{% endif %}{% else %}Unknown{% endif %}</td>
-<td>{% if h.good_at %}{% for s,n in h.counts.items() if n %}<span class="badge {{ 'danger' if s=='Critical' else 'warn' if s=='Important' else 'muted' }}">{{ n }} {{ s }}</span>{% else %}<span class="mutedtext">None</span>{% endfor %}{% else %}Unknown{% endif %}</td>
-<td>{% if h.good_at %}{{ h.good_at[:16]|replace('T',' ') }}{% else %}Never{% endif %}</td>
-</tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty">No enrolled hosts yet. Use the enrollment command in the README or seed the demo database.</div>{% endif %}
+<div class="overview">
+  <section class="card">
+    <h2>Patch compliance</h2>
+    <div class="ringrow">
+      <div class="ring">
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <circle cx="50" cy="50" r="43" stroke="#e6edf2"/>
+          <circle cx="50" cy="50" r="43" stroke="#098679" pathLength="100" stroke-dasharray="{{ percent or 0 }} 100" transform="rotate(-90 50 50)"/>
+        </svg>
+        <b>{{ (percent|string ~ '%') if size else '—' }}</b>
+      </div>
+      <div><strong>{{ compliant }} of {{ size }}</strong><small>Hosts compliant</small>
+      <small>{{ size - compliant - attention }} pending · {{ attention }} unknown</small></div>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Pending advisories <span class="num">{{ total }}</span></h2>
+    <div class="bars">
+    {% for s,n in counts.items() if s != 'Unknown' or n %}
+      <a href="{{ url_for('dashboard', **dict(filters, severity=s)) }}">
+        {{ s }}<svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="8" fill="#eef2f6"/><rect width="{{ 100*n/([counts.values()|max,1]|max) }}" height="8" class="{{ s }}"/></svg><b>{{ n }}</b>
+      </a>
+    {% endfor %}
+    </div>
+  </section>
+  <section class="card">
+    <h2>Host actions</h2>
+    <a class="action" href="{{ url_for('dashboard',team=filters.team,environment=filters.environment,compliance='Unknown') }}"><span class="symbol warn">!</span>Check reporting <b>{{ attention }}</b>›</a>
+    <a class="action" href="{{ url_for('dashboard',team=filters.team,environment=filters.environment,reboot='Required') }}"><span class="symbol muted">↻</span>Reboot required <b>{{ reboots }}</b>›</a>
+  </section>
+</div>
+<section class="panel">
+  <div class="panel-title row"><h2>Hosts <span class="num">{{ hosts|length }} / {{ size }}</span></h2>
+  <small>Advisories per host from the last complete check</small></div>
+  <form class="filters">
+    <input type="search" name="q" value="{{ filters.q }}" placeholder="Host, CVE or advisory" aria-label="Host, CVE or advisory">
+    {% for key, label in [('severity','Severity'), ('team','Group'), ('environment','Environment'), ('compliance','Compliance'), ('reboot','Reboot')] %}
+    <select name="{{ key }}" aria-label="{{ label }}">
+      <option value="">{{ label }}</option>
+      {% for v in options[key] %}<option {% if filters[key]==v %}selected{% endif %} value="{{ v }}">{{ v }}</option>{% endfor %}
+    </select>
+    {% endfor %}
+    <button>Apply</button><a href="{{ url_for('dashboard') }}">Reset</a>
+  </form>
+  {% if hosts %}
+  <div class="scroll"><table class="fleet">
+    <thead><tr><th>Hostname</th><th>Group / environment</th><th>Reporting</th><th>Compliance</th><th>Advisories</th><th>Reboot</th><th>Last complete · UTC</th></tr></thead>
+    <tbody>
+    {% for h in hosts %}
+      <tr>
+        <td data-label="Host"><a class="host" href="{{ url_for('host_detail',host_id=h.id) }}">{{ h.label }}</a><small>{{ h.os }} · {{ h.arch }}</small></td>
+        <td data-label="Group / env.">{{ h.team or '—' }}<small>{{ h.environment or '—' }}</small></td>
+        <td data-label="Reporting">{{ {'complete':'Complete','partial':'Coverage incomplete','failed':'Check failed','never':'No report'}[h.status] }}{% if h.stale %}<small class="stale">Stale / missing</small>{% endif %}</td>
+        <td data-label="Compliance"><span class="badge {{ {'Compliant':'good','Pending':'warn','Unknown':'muted'}[h.compliance] }}">{{ h.compliance }}</span></td>
+        <td data-label="Advisories">{% if h.good_at %}
+          {% for s,n in h.counts.items() if n %}<span class="badge {{ s }}" title="{{ s }}">{{ n }} {{ s }}</span>{% else %}<span title="No pending security advisories in checked repositories">None</span>{% endfor %}
+          {% if filters.q or filters.severity %}{% for a in h.matches %}<small>{{ a.id }} {{ a.cves|join(', ') }}</small>{% endfor %}{% endif %}
+        {% else %}Unknown{% endif %}</td>
+        <td data-label="Reboot">{% if h.reboot == 'Required' %}<span class="badge danger">Required</span>{% else %}{{ h.reboot }}{% endif %}</td>
+        <td data-label="Complete (UTC)">{{ h.good_at[:16]|replace('T',' ') if h.good_at else 'Never' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<div class="empty">{{ 'No hosts match these filters.' if filters else 'No enrolled hosts yet. Enroll a client to begin.' }}</div>{% endif %}
 </section>
 {% endblock %}

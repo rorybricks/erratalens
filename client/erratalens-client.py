@@ -157,6 +157,21 @@ def default_repos(info, arch):
     return ["baseos", "appstream", "extras"]
 
 
+def reboot_hint():
+    """Only trust explicit DNF reboot hints. Other errors also exit with 1."""
+    try:
+        result = command(["needs-restarting", "-r"])
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode == 1 and "Reboot is required" in (exc.stdout or ""):
+            return {"reboot_required": True}
+    except (OSError, subprocess.TimeoutExpired, UnicodeError):
+        pass
+    else:
+        if "Reboot should not be necessary" in result.stdout:
+            return {"reboot_required": False}
+    return {}
+
+
 def build_report(host_id,repos,checker=check_repo):
     repos=valid_repos(repos)
     info=os_info()
@@ -183,6 +198,7 @@ def build_report(host_id,repos,checker=check_repo):
                 observed_at=timestamp(),os_id=info.get("ID","unknown"),
                 os_version=info.get("VERSION_ID","unknown"),arch=platform.machine(),
                 running_kernel=platform.release(),status=status,repos=coverage,
+                **(reboot_hint() if supported else {}),
                 advisories=[dict(row,packages=sorted(row["packages"]),cves=sorted(row["cves"])) for _,row in sorted(merged.items())])
 
 

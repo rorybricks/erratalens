@@ -44,3 +44,8 @@ Sample values are fictional. Status: complete, partial, failed. Repository state
 Response 201 includes stored status (may be downgraded to partial). Exact identical request retry returns 200 duplicate; a changed payload with reused ID or out-of-order/equal observation timestamp returns 409. Invalid report 400; wrong or revoked host token 401; large request 413; wrong media type 415. Partial/failed reports never replace the last complete snapshot.
 
 The earlier prototype endpoint `/api/v1/inventory` is intentionally replaced by this single advisory payload contract; there is no raw inventory upload compatibility alias or host machine-ID matching.
+
+Reports may include the optional boolean `reboot_required`. Omit it when the
+collector cannot determine reboot status. Stale reports and missing values
+display as unknown. The latest attempt supplies this hint independently of
+the last complete advisory snapshot.

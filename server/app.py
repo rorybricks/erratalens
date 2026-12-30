@@ -14,8 +14,9 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from fleet import fleet_view, export_report
 import click
-from flask import Flask, abort, g, jsonify, render_template, request, Response
+from flask import Flask, abort, g, jsonify, render_template, request, Response, redirect, url_for
 
 UTC = timezone.utc
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
@@ -25,6 +26,8 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS hosts (
  id TEXT PRIMARY KEY, label TEXT NOT NULL, repos TEXT NOT NULL, token_hash TEXT,
  registered TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS host_tags (
+ host_id TEXT PRIMARY KEY REFERENCES hosts(id), team TEXT NOT NULL, environment TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS enrollments (
  token_hash TEXT PRIMARY KEY, host_id TEXT UNIQUE NOT NULL REFERENCES hosts(id),
  expires TEXT NOT NULL);
@@ -67,7 +70,7 @@ def digest(value):
 def validate(raw, required, current):
     if not isinstance(raw, dict) or type(raw.get("schema_version")) is not int or raw["schema_version"] != 1:
         raise ValueError("Expected schema_version 1")
-    if set(raw)-{"schema_version","host_id","report_id","observed_at","os_id","os_version","arch","running_kernel","status","repos","advisories"}:
+    if set(raw)-{"schema_version","host_id","report_id","observed_at","os_id","os_version","arch","running_kernel","reboot_required","status","repos","advisories"}:
         raise ValueError("Unexpected report fields")
     host = identifier(raw.get("host_id"), "host_id")
     report = identifier(raw.get("report_id"), "report_id")
@@ -78,6 +81,8 @@ def validate(raw, required, current):
     os_version = string(raw.get("os_version"), "os_version", 32)
     arch = identifier(raw.get("arch"), "arch")
     kernel = string(raw.get("running_kernel", "unknown"), "running_kernel", 256)
+    if "reboot_required" in raw and type(raw["reboot_required"]) is not bool:
+        raise ValueError("Invalid reboot hint")
     declared = raw.get("status")
     if declared not in ("complete", "partial", "failed"):
         raise ValueError("Invalid status")
@@ -120,7 +125,7 @@ def validate(raw, required, current):
             raise ValueError("Conflicting severity for advisory")
         parsed["packages"].update(p); parsed["cves"].update(c)
     advisories = [dict(x,packages=sorted(x["packages"]),cves=sorted(x["cves"])) for x in sorted(normalized.values(),key=lambda x:x["id"])]
-    return dict(schema_version=1,host_id=host,report_id=report,observed_at=stamp(observed),os_id=os_id,os_version=os_version,arch=arch,running_kernel=kernel,status=status,declared_status=declared,repos=[{"id":k,"state":v} for k,v in sorted(by_repo.items())],advisories=advisories)
+    return dict(**({"reboot_required":raw["reboot_required"]} if "reboot_required" in raw else {}),schema_version=1,host_id=host,report_id=report,observed_at=stamp(observed),os_id=os_id,os_version=os_version,arch=arch,running_kernel=kernel,status=status,declared_status=declared,repos=[{"id":k,"state":v} for k,v in sorted(by_repo.items())],advisories=advisories)
 
 def connect(path):
     conn=sqlite3.connect(path, timeout=10)
@@ -171,7 +176,12 @@ def summary(db,host,current,stale_hours):
     stale=bool(not a or (current-parse_time(a["received"])).total_seconds()>stale_hours*3600 or (current-parse_time(a["observed"])).total_seconds()>stale_hours*3600)
     prior=json.loads(goods[1]["payload"])["advisories"] if len(goods)>1 else []
     prior_ids={x["id"] for x in prior}; current_ids={x["id"] for x in findings}
-    return dict(id=host["id"],label=host["label"],status=a["status"] if a else "never",
+    tags = db.execute("SELECT team, environment FROM host_tags WHERE host_id=?", (host["id"],)).fetchone()
+    current_check = not stale and a["status"] == "complete"
+    compliance = ("Pending" if findings else "Compliant") if current_check else "Unknown"
+    hint = detail.get("reboot_required") if not stale else None
+    return dict(team=tags["team"] if tags else "", environment=tags["environment"] if tags else "",
+        compliance=compliance, reboot={True:"Required", False:"No", None:"Unknown"}[hint], id=host["id"],label=host["label"],status=a["status"] if a else "never",
         stale=stale,observed=a["observed"] if a else None,received=a["received"] if a else None,
         good_at=good["observed"] if good else None,good_received=good["received"] if good else None,
         os=detail.get("os_id","unknown")+" "+detail.get("os_version",""),arch=detail.get("arch","unknown"),
@@ -215,19 +225,43 @@ def create_app(config=None):
     def health():
         db().execute("SELECT 1")
         return {"status":"ok"}
+    signing_key = secrets.token_bytes(32) if app.config["DEMO"] else app.config["ADMIN_PASSWORD"].encode()
+
+    def tag_token(host_id):
+        return hmac.new(signing_key, ("tags/" + host_id).encode(), "sha256").hexdigest()
+
+    @app.post("/hosts/<host_id>/tags")
+    def save_tags(host_id):
+        if not hmac.compare_digest(request.form.get("token", "").encode(), tag_token(host_id).encode()):
+            abort(403)
+        if not db().execute("SELECT 1 FROM hosts WHERE id=?", (host_id,)).fetchone():
+            abort(404)
+        tags = [request.form.get(key, "").strip() for key in ("team", "environment")]
+        if any(len(value) > 48 or not value.isprintable() for value in tags):
+            abort(400)
+        with db():
+            db().execute("INSERT OR REPLACE INTO host_tags VALUES (?,?,?)", (host_id, *tags))
+        return redirect(url_for("host_detail", host_id=host_id), code=303)
+
     @app.get("/")
-    def dashboard():
-        rows=db().execute("SELECT * FROM hosts ORDER BY label").fetchall()
-        hosts=[summary(db(),h,app.config["NOW"](),app.config["STALE_HOURS"]) for h in rows]
-        return render_template("dashboard.html",hosts=hosts,demo=app.config["DEMO"],severities=SEVERITIES,
-            total=sum(len(h["findings"]) for h in hosts),attention=sum(h["stale"] or h["status"]!="complete" for h in hosts))
+    @app.get("/reports/<fmt>")
+    def dashboard(fmt=None):
+        current = app.config["NOW"]()
+        rows = db().execute("SELECT * FROM hosts ORDER BY label")
+        hosts = [summary(db(), h, current, app.config["STALE_HOURS"]) for h in rows]
+        view = fleet_view(hosts, request.args, SEVERITIES)
+        view.update(demo=app.config["DEMO"], generated=stamp(current)[:16].replace("T", " "))
+        if fmt:
+            return export_report(fmt, view)
+        return render_template("dashboard.html", **view)
+
     @app.get("/hosts/<host_id>")
     def host_detail(host_id):
         host=db().execute("SELECT * FROM hosts WHERE id=?",(host_id,)).fetchone()
         if not host: abort(404)
         item=summary(db(),host,app.config["NOW"](),app.config["STALE_HOURS"])
         history=db().execute("SELECT observed,received,status FROM reports WHERE host_id=? ORDER BY observed DESC LIMIT 20",(host_id,)).fetchall()
-        return render_template("host.html",h=item,history=history,demo=app.config["DEMO"])
+        return render_template("host.html",h=item,token=tag_token(host_id),history=history,demo=app.config["DEMO"])
     @app.post("/api/v1/register")
     def register_api():
         # One-time, expiring credential is issued by an administrator.
@@ -345,6 +379,16 @@ def create_app(config=None):
             host=db().execute("SELECT * FROM hosts WHERE id=?",(hid,)).fetchone()
             t=current-timedelta(days=days,minutes=20)
             raw=dict(schema_version=1,host_id=hid,report_id=str(uuid.uuid4()),observed_at=stamp(t),os_id="almalinux",os_version="10",arch="x86_64",running_kernel="demo-kernel",status="complete",repos=[{"id":"baseos","state":"fresh"},{"id":"appstream","state":"fresh"}],advisories=[{"id":"ALSA:DEMO-001","severity":"Important","packages":["demo-package-1.0-2.x86_64"],"cves":["CVE-2099-0001"]}] if pending else [])
+            with db():
+                db().execute("INSERT OR IGNORE INTO host_tags VALUES (?,?,?)",
+                    (hid, "Platform" if hid in ("demo-db","demo-worker") else "Apps",
+                     "Staging" if hid == "demo-lab" else "Production"))
+            raw["reboot_required"] = hid == "demo-web"
+            if pending:
+                for index, severity in enumerate(SEVERITIES[:4]):
+                    if index < {"demo-web":4, "demo-db":3, "demo-worker":2}[hid]:
+                        raw["advisories"].append(dict(id=f"ALSA:DEMO-01{index}", severity=severity,
+                            packages=["demo-library"], cves=[f"CVE-2099-001{index}"]))
             ingest(db(),host,raw,t)
             if status=="partial":
                 raw.update(report_id=str(uuid.uuid4()),observed_at=stamp(t+timedelta(minutes=10)),repos=[{"id":"baseos","state":"fresh"},{"id":"appstream","state":"skipped"}],advisories=[])

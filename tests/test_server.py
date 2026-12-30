@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Original starter portions: MIT; see LICENSES/MIT-starter.txt.
 import copy
+import re
 import json
 import tempfile
 import unittest
@@ -107,6 +108,51 @@ class AppTests(unittest.TestCase):
                 r=copy.deepcopy(self.raw);r.update(bad)
                 self.assertEqual(self.send(r).status_code,400)
         self.assertEqual(self.state()["status"],"never")
+    def test_reboot_and_compliance(self):
+        self.assertEqual(self.send(dict(self.raw, reboot_required=1)).status_code, 400)
+        self.assertEqual(self.send(dict(self.raw, reboot_required=True)).status_code, 201)
+        self.assertEqual(self.state()["reboot"], "Required")
+        self.assertEqual(self.state()["compliance"], "Pending")
+        self.clock += timedelta(hours=25)
+        self.assertEqual(self.state()["reboot"], "Unknown")
+        self.assertEqual(self.state()["compliance"], "Unknown")
+        self.send(self.next(advisories=[], reboot_required=False))
+        self.assertEqual(self.state()["compliance"], "Compliant")
+        self.assertEqual(self.state()["reboot"], "No")
+        self.send(self.next(status="failed"))
+        self.assertEqual(self.state()["compliance"], "Unknown")
+        self.assertEqual(self.state()["reboot"], "Unknown")
+
+    def test_filter_and_download(self):
+        raw = copy.deepcopy(self.raw)
+        raw["advisories"].append(dict(id="other", severity="Low", cves=["CVE-2099-0002"]))
+        self.send(raw)
+        query = "?q=cve-2099-0001&severity=Important"
+        for path in ("/", "/reports/csv", "/reports/pdf"):
+            self.assertEqual(self.client.get(path).status_code, 401)
+            result = self.client.get(path + query, headers=self.admin)
+            self.assertEqual(result.status_code, 200)
+            if path.endswith("pdf"):
+                self.assertTrue(result.data.startswith(b"%PDF-"))
+            else:
+                self.assertIn(b"CVE-2099-0001", result.data)
+                self.assertNotIn(b"CVE-2099-0002", result.data)
+                mismatch = self.client.get(path + query.replace("Important", "Low"), headers=self.admin)
+                self.assertNotIn(b"Lab VM", mismatch.data)
+
+    def test_admin_tags_and_csv_safety(self):
+        path = "/hosts/lab"
+        page = self.client.get(path, headers=self.admin)
+        token = re.search(rb'name="token" value="([a-f0-9]+)"', page.data)[1].decode()
+        tags = dict(team="=1+2", environment="Production")
+        self.assertEqual(self.client.post(path+"/tags", headers=self.admin, data=tags).status_code, 403)
+        tags["token"] = token
+        self.assertEqual(self.client.post(path+"/tags", headers=self.admin, data=tags).status_code, 303)
+        self.assertEqual(self.state()["environment"], "Production")
+        self.assertNotIn(b"Lab VM", self.client.get("/?environment=Staging", headers=self.admin).data)
+        export = self.client.get("/reports/csv?environment=Production", headers=self.admin)
+        self.assertIn(b"'=1+2", export.data)
+
     def test_demo_seed_and_block_ingest(self):
         demo=create_app({"TESTING":True,"DATABASE":str(Path(self.temp.name)/"demo.sqlite"),"DEMO":True,"NOW":lambda:self.clock})
         self.assertEqual(demo.test_cli_runner().invoke(args=["seed-demo"]).exit_code,0)

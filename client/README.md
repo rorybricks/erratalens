@@ -44,3 +44,10 @@ sudo systemctl enable --now erratalens-client.timer
 Run `make rpm` at the repository root to build and install-test the client inside AlmaLinux 9. The package includes both systemd units and leaves the timer disabled. Skip the manual installation commands when using the RPM. Validate collection on a disposable VM before enabling the timer.
 
 References: [DNF config](https://dnf.readthedocs.io/en/stable/conf_ref.html), [AlmaLinux errata](https://almalinux.org/wiki/documentation/errata.html).
+
+### Reboot hint
+
+Upgrade the server first. Starting with RPM release 0.1.0-2, the agent runs
+`needs-restarting -r` on supported hosts when available (provided by
+`dnf-utils` on EL9). It reports only recognized positive or negative results.
+Missing utilities and ambiguous errors leave reboot status unknown.
