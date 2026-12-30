@@ -2,6 +2,37 @@
 
 HTTPS required by the client. Never retry with plaintext HTTP. The server should be bound to loopback behind a TLS reverse proxy. JSON payload cap: 2 MiB. No user/host secrets in logs.
 
+## POST /api/v1/enrollments
+
+Provisioning tools authenticate over HTTPS with HTTP Basic, username
+`admin` and the dashboard password. Keep this credential on the trusted
+controller. Send `Content-Type: application/json` with a body like this one.
+
+```json
+{"label":"web-01","repos":["baseos","appstream","extras"],"hours":24}
+```
+
+The label is required (1–120 characters). Provide 1–100 explicit repository
+IDs for the host. The optional integer `hours` defaults to 24 and accepts
+1–168. Each successful request creates a new host, so avoid automatic retries.
+
+A successful response has status 201 and `Cache-Control: no-store`.
+
+```json
+{
+  "host_id": "example-host-uuid",
+  "registration_token": "single-use-secret",
+  "expires_at": "2026-01-02T12:00:00.000000+00:00",
+  "required_repos": ["appstream", "baseos", "extras"]
+}
+```
+
+Transfer only `registration_token` to the intended agent in its private
+registration file. The server stores its digest and cannot display the
+token again. Keep request headers and response bodies out of logs. Expect
+400 for invalid input, 401 for missing or incorrect admin credentials,
+403 in demo mode and 415 for non-JSON bodies.
+
 ## POST /api/v1/register
 
 Request header: `Authorization: Bearer <single-use registration credential>`.

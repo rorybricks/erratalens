@@ -153,12 +153,46 @@ class AppTests(unittest.TestCase):
         export = self.client.get("/reports/csv?environment=Production", headers=self.admin)
         self.assertIn(b"'=1+2", export.data)
 
+    def test_admin_enrollment_api(self):
+        url = "/api/v1/enrollments"
+        body = {"label": "DB 01", "repos": ["baseos", "baseos", "appstream"]}
+        for headers in ({}, self.auth):
+            self.assertEqual(self.client.post(url, json=body, headers=headers).status_code, 401)
+        self.assertEqual(self.client.post(url, data=body, headers=self.admin).status_code, 415)
+        for override in [{"hours": h} for h in (True, 0, 169, "1")] + [
+                {"label": ""}, {"repos": []}, {"repos": "baseos"}, {"repos": ["*"]},
+                {"repos": ["x"] * 101}, {"host_id": "lab"}]:
+            result = self.client.post(url, json=dict(body, **override), headers=self.admin)
+            self.assertEqual(result.status_code, 400)
+        with connect(self.path) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM hosts").fetchone()[0], 1)
+        result = self.client.post(url, json=body, headers=self.admin)
+        self.assertEqual(result.status_code, 201)
+        self.assertEqual(result.headers["Cache-Control"], "no-store")
+        self.assertEqual(result.json["required_repos"], ["appstream", "baseos"])
+        self.assertEqual(result.json["expires_at"], stamp(self.clock + timedelta(hours=24)))
+        token = result.json["registration_token"]
+        with connect(self.path) as db:
+            row = db.execute("SELECT * FROM enrollments").fetchone()
+            self.assertEqual(row["token_hash"], digest(token))
+            self.assertEqual(row["host_id"], result.json["host_id"])
+        auth = {"Authorization": "Bearer " + token}
+        payload = {"schema_version": 1, "agent_version": "0.1.0"}
+        for expected in [201, 401]:
+            res = self.client.post("/api/v1/register", json=payload, headers=auth)
+            self.assertEqual(res.status_code, expected)
+        issued = self.client.post(url, json=dict(body, hours=1), headers=self.admin)
+        self.clock += timedelta(hours=1)
+        auth = {"Authorization": "Bearer " + issued.json["registration_token"]}
+        self.assertEqual(self.client.post("/api/v1/register", json=payload, headers=auth).status_code, 401)
+
     def test_demo_seed_and_block_ingest(self):
         demo=create_app({"TESTING":True,"DATABASE":str(Path(self.temp.name)/"demo.sqlite"),"DEMO":True,"NOW":lambda:self.clock})
         self.assertEqual(demo.test_cli_runner().invoke(args=["seed-demo"]).exit_code,0)
         client=demo.test_client()
         self.assertIn(b"Synthetic host reports only",client.get("/").data)
         self.assertIn(b"Coverage incomplete",client.get("/").data)
+        self.assertEqual(client.post("/api/v1/enrollments",json={"label":"Demo","repos":["baseos"]}).status_code,403)
         self.assertEqual(client.post("/api/v1/reports",json=self.raw).status_code,403)
         self.assertEqual(client.get("/",environ_overrides={"REMOTE_ADDR":"192.0.2.1"}).status_code,403)
 

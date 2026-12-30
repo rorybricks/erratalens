@@ -147,7 +147,10 @@ class IntegrationTests(unittest.TestCase):
         return path
 
     def test_automatic_enrollment_and_next_upload(self):
-        hid, token = self.credential()
+        issued = self.client.post("/api/v1/enrollments", auth=("admin", "synthetic-admin-password"),
+                                  json={"label": "Synthetic host", "repos": ["baseos", "appstream"]})
+        self.assertEqual(issued.status_code, 201)
+        hid, token = issued.json["host_id"], issued.json["registration_token"]
         path = self.provision(token)
         build = agent.build_report
 

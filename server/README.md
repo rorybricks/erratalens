@@ -20,7 +20,12 @@ Dashboard username: `admin`. Put Caddy or another trusted HTTPS reverse proxy in
 
 ## Enroll one agent
 
-Under the same server configuration, create an individually scoped, single-use enrollment credential:
+Use the [admin enrollment API](../docs/api.md#post-apiv1enrollments)
+from a trusted provisioning system to issue a one-time token over HTTPS.
+The [Ansible collection](../ansible/README.md) handles this exchange
+automatically. Never put the dashboard password on an agent.
+
+For manual administration the server CLI remains available:
 
 ```bash
 flask --app app create-enrollment --label 'Lab VM' --repo baseos --repo appstream --repo extras

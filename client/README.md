@@ -17,7 +17,7 @@ It issues and transfers a different one-time token for each new host,
 registers the client, enables the timer and sends the first report.
 
 For standalone installations, set the final HTTPS endpoint in
-`/etc/erratalens/client.conf`. Provision a [single-use enrollment token](../server/README.md#enroll-one-agent)
+`/etc/erratalens/client.conf`. Provision a [single-use enrollment token](../docs/api.md#post-apiv1enrollments)
 for that host in `/etc/erratalens/registration.token` (root-owned, mode
 0600). Never bake a token or a registered state file into a machine image.
 
