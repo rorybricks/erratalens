@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 # SPDX-License-Identifier: Apache-2.0
 """Read-only ErrataLens collector. DNF4 adapter is deliberately fail-closed."""
 import argparse

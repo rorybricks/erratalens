@@ -41,6 +41,6 @@ sudo systemctl enable --now erratalens-client.timer
 
 `journalctl -u erratalens-client.service` shows collection result without raw DNF output or credentials.
 
-The RPM spec is included but **not built or tested on AlmaLinux**. It does not automatically enable a timer. The source tarball should be named `erratalens-client-0.1.0.tar.gz`, with root directory `erratalens-client-0.1.0/`, containing `client/` and the root Apache LICENSE. Test packaging before publishing RPMs.
+Run `make rpm` at the repository root to build and install-test the client inside AlmaLinux 9. The package includes both systemd units and leaves the timer disabled. Skip the manual installation commands when using the RPM. Validate collection on a disposable VM before enabling the timer.
 
 References: [DNF config](https://dnf.readthedocs.io/en/stable/conf_ref.html), [AlmaLinux errata](https://almalinux.org/wiki/documentation/errata.html).

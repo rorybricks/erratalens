@@ -51,7 +51,7 @@ podman run -d --name erratalens \
   erratalens:0.1.0
 ```
 
-Use the same rootless Podman account. Use `podman exec erratalens flask --app app create-enrollment ...` to enroll hosts. Configure your existing Caddy HTTPS reverse proxy for the loopback address, choosing another port if 8000 is occupied. No image is published by this PR.
+Use the same rootless Podman account. Use `podman exec erratalens flask --app app create-enrollment ...` to enroll hosts. Configure your existing Caddy HTTPS reverse proxy for the loopback address, choosing another port if 8000 is occupied.
 
 ## Reporting behavior
 
