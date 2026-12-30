@@ -26,7 +26,7 @@ a.file:hover{text-decoration:underline}
 .file span{color:#506677;font-size:13px;text-align:right;font-weight:400}
 code{font:14px/1.65 ui-monospace,monospace;overflow-wrap:anywhere}
 .key{display:block;color:#076b68;font-weight:700;letter-spacing:.6px;margin:12px 0}
-pre{background:#102d45;color:#dcf7f1;border-radius:8px;padding:16px;overflow:auto}
+pre{white-space:pre-wrap;background:#102d45;color:#dcf7f1;border-radius:8px;padding:16px;overflow:auto}
 footer{padding:24px 0;display:flex;flex-wrap:wrap;gap:20px;font-size:14px}
 @media(max-width:600px){main{padding:28px 16px}section{padding:16px}a.file{display:block}.file span{display:block;text-align:left}}
 </style>
@@ -49,8 +49,10 @@ ErrataLens</strong><a href="https://github.com/rorybricks/erratalens">GitHub</a>
 <h2>Install the client</h2>
 <p>Confirm this fingerprint with your repository administrator through a separate channel.</p>
 <code class="key">@KEY@</code>
-<p>Follow the <a href="https://github.com/rorybricks/erratalens/blob/main/packaging/README.md#client-installation">key verification and repository setup guide</a>. Once the key and repository are installed, run</p>
-<pre><code>sudo dnf install erratalens-client</code></pre>
+<p>Follow the <a href="https://github.com/rorybricks/erratalens/blob/main/packaging/README.md#client-installation">guide to verify and import the signing key</a>. Then add the repository and install the client.</p>
+<pre><code>sudo dnf config-manager --add-repo https://rorybricks.github.io/erratalens/el9/erratalens.repo
+sudo dnf install erratalens-client</code></pre>
+<p>If <code>dnf config-manager</code> is unavailable, run <code>sudo dnf install dnf-plugins-core</code> first.</p>
 <p>Then <a href="https://github.com/rorybricks/erratalens/blob/main/client/README.md">enroll the client</a> before enabling hourly reporting.</p>
 </section>
 <footer>

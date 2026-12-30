@@ -34,8 +34,9 @@ RPMs remain unsigned. Use Pages for signed packages.
 
 Use the [Ansible collection](../ansible/README.md) or install manually.
 Replace the fingerprint below with the uppercase fingerprint supplied
-independently by the administrator. Use the reviewed repo definition in
-this checkout. Both RPM and metadata checks must stay enabled.
+independently by the administrator. Keep both RPM and metadata signature
+checks enabled. If `dnf config-manager` is unavailable, install it with
+`sudo dnf install dnf-plugins-core`.
 
 ```bash
 (
@@ -48,7 +49,7 @@ this checkout. Both RPM and metadata checks must stay enabled.
   test "$actual" = "$expected"
   sudo install -m 0644 "$key" /etc/pki/rpm-gpg/RPM-GPG-KEY-ErrataLens
   sudo rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-ErrataLens
-  sudo install -m 0644 packaging/erratalens.repo /etc/yum.repos.d/erratalens.repo
+  sudo dnf config-manager --add-repo https://rorybricks.github.io/erratalens/el9/erratalens.repo
   sudo dnf install erratalens-client
 )
 ```
