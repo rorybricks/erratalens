@@ -130,6 +130,88 @@ class IntegrationTests(unittest.TestCase):
     def state(self,hid):
         with connect(self.path) as db:
             return summary(db,db.execute("SELECT * FROM hosts WHERE id=?",(hid,)).fetchone(),self.clock,24)
+    def run_agent(self, action="--upload"):
+        root = Path(self.temp.name)
+        args = ["client", action, "--state", str(root/"state.json"), "--config", str(root/"client.conf")]
+        with patch("sys.argv", args), patch("sys.stdout", new_callable=io.StringIO) as output:
+            agent.main()
+            return output.getvalue()
+
+    def provision(self, token):
+        root = Path(self.temp.name)
+        path = root/"registration.token"
+        path.write_text(token + "\n")
+        path.chmod(0o600)
+        (root/"client.conf").write_text(
+            "[server]\nurl = https://erratalens.invalid\nregistration_token_file = " + str(path) + "\n")
+        return path
+
+    def test_automatic_enrollment_and_next_upload(self):
+        hid, token = self.credential()
+        path = self.provision(token)
+        build = agent.build_report
+
+        def collect(host, repos, checker):
+            self.assertEqual(host, hid)
+            self.assertEqual(repos, ["appstream", "baseos"])
+            return build(host, repos, lambda repo: ("fresh", []))
+
+        with patch.object(agent, "request", side_effect=self.transport), \
+                patch.object(agent, "build_report", side_effect=collect), \
+                patch.object(agent, "os_info", return_value=OS), \
+                patch.object(agent, "reboot_hint", return_value={}), \
+                patch.object(agent, "timestamp", side_effect=lambda: self.clock.isoformat()):
+            self.assertIn("Not registered", self.run_agent("--status"))
+            self.assertNotIn(token, self.run_agent())
+            self.assertFalse(path.exists())
+            self.assertEqual(self.state(hid)["status"], "complete")
+            self.clock += timedelta(minutes=10)
+            self.run_agent()
+        self.assertEqual([url for url, _ in self.calls], [
+            "/api/v1/register", "/api/v1/reports", "/api/v1/reports"])
+        state = path.with_name("state.json")
+        self.assertEqual(state.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn(token, state.read_text())
+
+    def test_registration_survives_upload_failure(self):
+        hid, token = self.credential()
+        path = self.provision(token)
+        with patch.object(agent, "request", side_effect=self.transport), \
+                patch.object(agent, "upload", side_effect=OSError("offline")):
+            for _ in range(2):
+                with self.assertRaises(OSError):
+                    self.run_agent()
+        self.assertFalse(path.exists())
+        self.assertIn(hid, self.run_agent("--status"))
+        self.assertEqual(len(self.calls), 1)
+
+    def test_refuse_unsafe_or_invalid_enrollment(self):
+        path = self.provision("invalid")
+        with patch.object(agent, "request", side_effect=self.transport):
+            path.chmod(0o644)
+            with self.assertRaises(ValueError):
+                self.run_agent()
+            self.assertEqual(self.calls, [])
+            path.chmod(0o600)
+            with self.assertRaisesRegex(ValueError, "401"):
+                self.run_agent()
+            self.assertTrue(path.exists())
+            self.assertFalse(path.with_name("state.json").exists())
+            path.unlink()
+            with self.assertRaises(ValueError):
+                self.run_agent()
+            self.assertEqual(len(self.calls), 1)
+
+    def test_explicit_register_still_skips_upload(self):
+        hid, token = self.credential()
+        self.provision(token)
+        with patch.object(agent, "request", side_effect=self.transport):
+            self.run_agent("--register")
+            with self.assertRaisesRegex(ValueError, "Already registered"):
+                self.run_agent("--register")
+        self.assertIn(hid, self.run_agent("--status"))
+        self.assertEqual(len(self.calls), 1)
+
     def test_one_time_roundtrip_and_revoke(self):
         hid,reg=self.credential()
         with patch.object(agent,"request",side_effect=self.transport),patch.object(agent,"os_info",return_value=OS),patch.object(agent,"timestamp",side_effect=lambda:self.clock.isoformat()):

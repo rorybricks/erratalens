@@ -140,3 +140,16 @@
     daemon_reload: true
     enabled: true
     state: started
+
+- name: Submit first report without waiting for the hourly timer
+  when: not erratalens_state.stat.exists or 'last_upload' not in (erratalens_status.stdout | from_json)
+  block:
+    - name: Upload initial inventory
+      ansible.builtin.command: erratalens-client --upload
+      register: erratalens_initial_upload
+      failed_when: erratalens_initial_upload.rc not in [0, 2]
+
+    - name: Flag incomplete initial repository coverage
+      ansible.builtin.debug:
+        msg: "Initial report stored with incomplete coverage. Check the host dashboard."
+      when: erratalens_initial_upload.rc == 2

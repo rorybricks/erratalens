@@ -10,15 +10,40 @@ sudo install -Dm600 client/client.conf /etc/erratalens/client.conf
 sudo vim /etc/erratalens/client.conf
 ```
 
-Use the final browser-facing HTTPS server URL (server certificate validation and no HTTP redirects). Create an enrollment token on the server as documented in [server/README.md](../server/README.md), place it in the configured registration token file (mode 0600), and then:
+## Automatic enrollment
+
+For a fleet, use the [Ansible deployment playbook](../ansible/README.md).
+It issues and transfers a different one-time token for each new host,
+registers the client, enables the timer and sends the first report.
+
+For standalone installations, set the final HTTPS endpoint in
+`/etc/erratalens/client.conf`. Provision a [single-use enrollment token](../server/README.md#enroll-one-agent)
+for that host in `/etc/erratalens/registration.token` (root-owned, mode
+0600). Never bake a token or a registered state file into a machine image.
+
+Starting with RPM 0.1.0-4, the first scheduled or manual upload registers
+the host automatically. With the RPM installed, enable the timer to enroll
+on its next hourly run. To report immediately, run the upload first.
 
 ```bash
-sudo erratalens-client --register
 sudo erratalens-client --upload
+sudo systemctl enable --now erratalens-client.timer
 sudo erratalens-client --status
 ```
 
-A completed registration stores a random server-issued ID, scoped repository IDs and a separate bearer credential in `/var/lib/erratalens/state.json` (mode 0600). Remove the consumed registration-token file securely. Do not send credentials, raw machine IDs or inventory dumps to GitHub. To decommission, revoke that host on the server first, then use `--unregister` locally. Local unregister alone does not revoke credentials.
+The client saves the server-issued ID, repository scope and reporting
+credential in `/var/lib/erratalens/state.json` (mode 0600) before collecting.
+If reporting fails, subsequent uploads reuse that registration. The agent
+removes the consumed token when writable. The systemd service mounts
+`/etc` read-only, so remove the spent file after timer-based enrollment.
+It cannot be reused. Missing, expired or rejected tokens prevent initial
+registration. If the registration response is lost, revoke that enrollment
+on the server before issuing a replacement.
+
+Use `--register` to enroll without reporting. To decommission a host,
+disable its timer, revoke it on the server, remove any staged registration
+token and then run `sudo erratalens-client --unregister` locally.
+Local unregister alone does not revoke credentials.
 
 To inspect locally with no server, run `sudo erratalens-client --json --repo baseos --repo appstream --repo extras` (replace IDs with the intended scope). Output includes local RPM inventory for review; only structured advisory reports and minimal OS/kernel data are uploaded. An unsupported or unrecognized collection result never implies that the system is clean.
 
