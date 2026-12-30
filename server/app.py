@@ -302,6 +302,43 @@ def create_app(config=None):
         except (ValueError,TypeError,OverflowError) as e:
             return jsonify(error=str(e)),400
         return jsonify(status=result),code
+    def issue_enrollment(label, repo_ids, hours):
+        label = string(label, "label", 120)
+        if not label.isprintable():
+            raise ValueError("Invalid label")
+        if not isinstance(repo_ids, (list, tuple)) or not 1 <= len(repo_ids) <= 100:
+            raise ValueError("Provide 1 to 100 repository IDs")
+        repos = sorted({identifier(r, "repo") for r in repo_ids})
+        if type(hours) is not int or not 1 <= hours <= 168:
+            raise ValueError("hours must be an integer from 1 to 168")
+        host_id = str(uuid.uuid4())
+        token = secrets.token_urlsafe(32)
+        clock = app.config["NOW"]()
+        expires = stamp(clock + timedelta(hours=hours))
+        with db():
+            db().execute("INSERT INTO hosts VALUES (?,?,?,?,?)",
+                         (host_id, label, json.dumps(repos), None, stamp(clock)))
+            db().execute("INSERT INTO enrollments VALUES (?,?,?)",
+                         (digest(token), host_id, expires))
+        return dict(host_id=host_id, registration_token=token, expires_at=expires,
+                    required_repos=repos)
+
+    @app.post("/api/v1/enrollments")
+    def enrollment_api():
+        # Keep this under the dashboard's admin authentication guard.
+        if app.config["DEMO"]:
+            return jsonify(error="Enrollment disabled in demo mode"), 403
+        if not request.is_json:
+            return jsonify(error="JSON required"), 415
+        raw = request.get_json(silent=True)
+        if not isinstance(raw, dict) or set(raw) - {"label", "repos", "hours"}:
+            return jsonify(error="Expected label, repos and optional hours"), 400
+        try:
+            result = issue_enrollment(raw.get("label"), raw.get("repos"), raw.get("hours", 24))
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        return jsonify(result), 201
+
     @app.cli.command("create-enrollment")
     @click.option("--label",required=True)
     @click.option("--repo",multiple=True,required=True,help="Required repository ID; repeat as needed")
@@ -310,17 +347,12 @@ def create_app(config=None):
         """Generate a one-time registration credential for a new host."""
         if app.config["DEMO"]: raise click.ClickException("Enrollment disabled in demo mode")
         try:
-            label=string(label,"label",120)
-            repos=sorted(set(identifier(r,"repo") for r in repo))
-        except ValueError as e: raise click.ClickException(str(e))
-        host_id=str(uuid.uuid4())
-        token=secrets.token_urlsafe(32)
-        clock=app.config["NOW"]()
-        with db():
-            db().execute("INSERT INTO hosts VALUES (?,?,?,?,?)",(host_id,label,json.dumps(repos),None,stamp(clock)))
-            db().execute("INSERT INTO enrollments VALUES (?,?,?)",(digest(token),host_id,stamp(clock+timedelta(hours=hours))))
-        click.echo("Host ID: "+host_id)
-        click.echo("Registration token (shown once): "+token)
+            result = issue_enrollment(label, repo, hours)
+        except ValueError as exc:
+            raise click.ClickException(str(exc))
+        click.echo("Host ID: " + result["host_id"])
+        click.echo("Registration token (shown once): " + result["registration_token"])
+
     @app.cli.command("enroll")
     @click.option("--host-id",required=True)
     @click.option("--label",required=True)

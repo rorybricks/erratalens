@@ -99,21 +99,23 @@
         url: "{{ erratalens_server_url }}/health"
         follow_redirects: none
 
-    - name: Look up rootless Podman account on server
-      ansible.builtin.command:
-        argv: [id, -u, "{{ erratalens_user }}"]
-      delegate_to: "{{ erratalens_server_host }}"
-      register: erratalens_uid
-      changed_when: false
-
-    - name: Issue a unique one-time token on the server
-      ansible.builtin.command:
-        argv: "{{ ['podman', 'exec', 'erratalens', 'flask', '--app', 'app', 'create-enrollment', '--label', inventory_hostname] + (erratalens_repos | map('regex_replace', '^', '--repo=') | list) }}"
-      delegate_to: "{{ erratalens_server_host }}"
-      become: true
-      become_user: "{{ erratalens_user }}"
-      environment:
-        XDG_RUNTIME_DIR: "/run/user/{{ erratalens_uid.stdout }}"
+    - name: Request a single-use token from the admin API on the controller
+      ansible.builtin.uri:
+        url: "{{ erratalens_server_url }}/api/v1/enrollments"
+        method: POST
+        url_username: admin
+        url_password: "{{ erratalens_admin_password }}"
+        force_basic_auth: true
+        follow_redirects: none
+        use_netrc: false
+        validate_certs: true
+        body_format: json
+        body:
+          label: "{{ inventory_hostname }}"
+          repos: "{{ erratalens_repos }}"
+        status_code: 201
+      delegate_to: localhost
+      become: false
       register: erratalens_enrollment
       no_log: true
 
@@ -121,7 +123,7 @@
       ansible.builtin.copy:
         dest: /etc/erratalens/registration.token
         mode: '0600'
-        content: "{{ erratalens_enrollment.stdout.split('Registration token (shown once): ')[1] | trim }}"
+        content: "{{ erratalens_enrollment.json.registration_token }}"
       no_log: true
       diff: false
 
@@ -140,3 +142,16 @@
     daemon_reload: true
     enabled: true
     state: started
+
+- name: Submit first report without waiting for the hourly timer
+  when: not erratalens_state.stat.exists or 'last_upload' not in (erratalens_status.stdout | from_json)
+  block:
+    - name: Upload initial inventory
+      ansible.builtin.command: erratalens-client --upload
+      register: erratalens_initial_upload
+      failed_when: erratalens_initial_upload.rc not in [0, 2]
+
+    - name: Flag incomplete initial repository coverage
+      ansible.builtin.debug:
+        msg: "Initial report stored with incomplete coverage. Check the host dashboard."
+      when: erratalens_initial_upload.rc == 2

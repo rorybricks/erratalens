@@ -35,8 +35,14 @@ update. The role leaves an unchanged running service in place.
 
 Clients verify the pinned key, RPM and repository metadata. For upgrades
 set `erratalens_package_state: latest`. A client without local state receives
-a one-use token via delegation to the Podman host. The token is removed
-after the registration attempt. The hourly timer is then enabled. Existing
+a one-use token from the controller. The controller calls
+`POST /api/v1/enrollments` over verified HTTPS using the admin password
+from Vault. Upgrade the server first and ensure the controller trusts its
+certificate. Enrollment alone requires no SSH access to the Podman host.
+The token is removed
+after the registration attempt. The role enables the hourly timer and submits an initial report
+when no upload has been recorded. A later run retries a failed first upload
+without issuing a new credential. Existing
 registrations keep their server and checked repositories. If registration
 fails after token issuance, inspect and revoke the unused enrollment on the
 server before retrying. Back up existing configuration before adopting a

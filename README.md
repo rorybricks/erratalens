@@ -15,6 +15,13 @@ ErrataLens reports **pending vendor security advisories in checked repositories*
 | API contract | [docs/api.md](docs/api.md) |
 | Regression and synthetic integration tests | [tests/](tests/) |
 
+## Automatic agent enrollment
+
+The [Ansible playbook](ansible/README.md) provisions one-time credentials
+and submits an initial report for each new host. For other provisioning
+tools, stage a private per-host token and enable the hourly timer.
+The [client](client/README.md#automatic-enrollment) enrolls on its first upload.
+
 ## Quick local demo
 
 Python 3.11+:

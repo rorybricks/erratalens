@@ -5,6 +5,7 @@ import argparse
 import bz2
 import configparser
 import datetime
+import fcntl
 import gzip
 import hashlib
 import json
@@ -252,6 +253,32 @@ def enroll(base,registration_token):
     return {"token":result["token"],"system_id":result["system_id"],"server":base,"required_repos":valid_repos(result.get("required_repos"))}
 
 
+def register_once(path, base, token_path):
+    """Serialize first contact so the timer and a manual run cannot race."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (path.parent / ".enrollment.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if path.exists():
+            raise ValueError("Already registered")
+        if token_path.is_symlink() or not token_path.is_file():
+            raise ValueError("Missing registration token file")
+        token = read_private(token_path).strip()
+        if not token:
+            raise ValueError("Empty registration token")
+        state = enroll(base, token)
+        # Registration is single-use. Persist before attempting collection.
+        save(path, state)
+        try:
+            if read_private(token_path).strip() == token:
+                token_path.unlink()
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError):
+            # ProtectSystem=full can make /etc read-only in the timer service.
+            print("Remove the consumed registration token file", file=sys.stderr)
+        return state
+
+
 def upload(state,checker=check_repo):
     payload=build_report(state["system_id"],state["required_repos"],checker)
     result=request(state["server"],"/api/v1/reports",payload,state["token"])
@@ -271,7 +298,8 @@ def main():
     group.add_argument("--version",action="version",version=VERSION)
     args=parser.parse_args()
     path=Path(args.state)
-    state=json.loads(read_private(path)) if path.exists() else {}
+    registered = path.exists()
+    state=json.loads(read_private(path)) if registered else {}
     if args.status:
         print(json.dumps({k:v for k,v in state.items() if k!="token"},indent=2) if state else "Not registered")
         return
@@ -290,12 +318,13 @@ def main():
     cfg=configparser.ConfigParser(interpolation=None)
     cfg.read(args.config)
     base=cfg.get("server","url")
-    if args.register:
-        if state: raise ValueError("Already registered")
-        token=read_private(Path(cfg.get("server","registration_token_file"))).strip()
-        if not token: raise ValueError("Empty registration token")
-        save(path,enroll(base,token)); print("Registered"); return
-    if not state or state["server"]!=base: raise ValueError("Register with configured server first")
+    if args.register or not registered:
+        state = register_once(path, base, Path(cfg.get("server", "registration_token_file")))
+        print("Registered")
+        if args.register:
+            return
+    if not state or state["server"] != base:
+        raise ValueError("Register with configured server first")
     payload,status=upload(state)
     state["last_upload"]=payload["observed_at"]
     state["last_report_status"]=status
