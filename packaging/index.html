@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ErrataLens · EL9 package repository</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f7fa;color:#102d45;font:16px/1.6 system-ui,sans-serif}
+header{background:#102d45;color:white}
+nav,main{max-width:980px;margin:auto;padding:20px 24px}
+nav,nav strong,a.file{display:flex;align-items:center;gap:12px}
+nav,a.file{justify-content:space-between}
+nav strong{font-size:22px;letter-spacing:-.7px}
+nav a{color:#acf0e5;font-size:14px}
+main{padding-top:46px}
+label,h1,h2,p{margin:0}
+.eyebrow{font-size:12px;font-weight:750;color:#08766f;letter-spacing:1.6px}
+h1{font-size:clamp(32px,5vw,46px);line-height:1.15;letter-spacing:-1.6px;margin:8px 0 12px}
+h2{font-size:19px;margin-bottom:12px}
+p{color:#496177}
+section{margin-top:24px;padding:24px;background:white;border:1px solid #dce4ef;border-radius:14px}
+a{color:#076b68;text-underline-offset:3px}
+a.file{border-top:1px solid #e6ecf2;padding:13px 0;text-decoration:none;font-weight:600;overflow-wrap:anywhere}
+a.file:hover{text-decoration:underline}
+.file span{color:#506677;font-size:13px;text-align:right;font-weight:400}
+code{font:14px/1.65 ui-monospace,monospace;overflow-wrap:anywhere}
+.key{display:block;color:#076b68;font-weight:700;letter-spacing:.6px;margin:12px 0}
+pre{background:#102d45;color:#dcf7f1;border-radius:8px;padding:16px;overflow:auto}
+footer{padding:24px 0;display:flex;flex-wrap:wrap;gap:20px;font-size:14px}
+@media(max-width:600px){main{padding:28px 16px}section{padding:16px}a.file{display:block}.file span{display:block;text-align:left}}
+</style>
+</head>
+<body>
+<header><nav><strong>
+<svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="#68e4ce" stroke-width="2.6" aria-hidden="true"><path d="M16 2 29 7v9q0 10-13 16Q3 26 3 16V7Z"/><circle cx="15" cy="15" r="5"/><path d="m19 19 5 5"/></svg>
+ErrataLens</strong><a href="https://github.com/rorybricks/erratalens">GitHub ↗</a></nav></header>
+<main>
+<p class="eyebrow">ENTERPRISE LINUX 9</p>
+<h1>Signed DNF repository</h1>
+<p>Install the ErrataLens client on AlmaLinux 9 or RHEL 9 to report pending security advisories.</p>
+<section>
+<h2>Repository files</h2>
+<a class="file" href="@BASE@erratalens.repo">erratalens.repo <span>DNF configuration ↓</span></a>
+<a class="file" href="@BASE@RPM-GPG-KEY-ErrataLens">RPM-GPG-KEY-ErrataLens <span>Public signing key ↓</span></a>
+<a class="file" href="@BASE@@RPM@">@RPM@ <span>Signed client package ↓</span></a>
+</section>
+<section>
+<h2>Install the client</h2>
+<p>Confirm this fingerprint with your repository administrator through a separate channel.</p>
+<code class="key">@KEY@</code>
+<p>Follow the <a href="https://github.com/rorybricks/erratalens/blob/main/packaging/README.md#client-installation">key verification and repository setup guide</a>. Once the key and repository are installed, run</p>
+<pre><code>sudo dnf install erratalens-client</code></pre>
+<p>Then <a href="https://github.com/rorybricks/erratalens/blob/main/client/README.md">enroll the client</a> before enabling hourly reporting.</p>
+</section>
+<footer>
+<a href="@BASE@repodata/repomd.xml">Repository metadata</a>
+<a href="@BASE@repodata/repomd.xml.asc">Metadata signature</a>
+<a href="https://github.com/rorybricks/erratalens/tree/main/ansible">Ansible deployment</a>
+</footer>
+</main>
+</body>
+</html>

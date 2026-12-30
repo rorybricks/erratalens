@@ -34,3 +34,15 @@ sed 's|^baseurl=.*|baseurl=file:///site/el9/|;s|^gpgkey=.*|gpgkey=file:///site/e
   erratalens.repo > /etc/yum.repos.d/erratalens.repo
 dnf -y --disablerepo='*' --enablerepo=erratalens install erratalens-client
 erratalens-client --version
+
+# Pages does not generate directory listings. Render both entry points.
+packages=(erratalens-client-*.el9.noarch.rpm)
+test "${#packages[@]}" -eq 1
+[[ ${packages[0]} =~ ^[a-zA-Z0-9._+-]+$ ]]
+for page in /site/index.html /site/el9/index.html; do
+  base=el9/
+  if [[ $page == /site/el9/* ]]; then base=./; fi
+  sed -e "s|@BASE@|$base|g" -e "s|@RPM@|${packages[0]}|g" -e "s|@KEY@|$key|g" /index.html > "$page"
+  grep -Fq "$key" "$page"
+  grep -Fq "href=\"$base${packages[0]}\"" "$page"
+done
