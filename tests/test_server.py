@@ -22,6 +22,25 @@ class AppTests(unittest.TestCase):
         fields["token"] = re.search(r'name="token" value="([^"]+)"', html)[1]
         return self.client.post(path, headers=self.admin, data=fields)
 
+    def test_site_icons_without_dashboard_credentials(self):
+        page = self.client.get("/", headers=self.admin)
+        self.assertIn(b'rel="icon" type="image/png" sizes="32x32" href="/favicon.png"', page.data)
+        self.assertIn(b'rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"', page.data)
+        for path, size in (("/favicon.png", 32), ("/apple-touch-icon.png", 180)):
+            with self.client.get(path) as icon:
+                self.assertEqual(icon.status_code, 200)
+                self.assertEqual(icon.mimetype, "image/png")
+                self.assertEqual(icon.data[:8], b"\x89PNG\r\n\x1a\n")
+                self.assertEqual(icon.data[16:24], size.to_bytes(4, "big") * 2)
+                self.assertTrue(icon.cache_control.public)
+        with self.client.get("/favicon.ico") as icon:
+            self.assertEqual(icon.status_code, 200)
+            self.assertEqual(icon.data[:4], b"\x00\x00\x01\x00")
+        for path in ("/", "/static/style.css", "/hosts"):
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 401)
+            self.assertTrue(response.cache_control.no_store)
+
     def test_revoke_requires_confirmation(self):
         path = "/hosts/lab/revoke"
         page = self.client.get("/hosts", headers=self.admin).data

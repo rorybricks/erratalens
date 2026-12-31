@@ -244,7 +244,7 @@ def create_app(config=None):
         if "db" in g: g.db.close()
     @app.before_request
     def protect():
-        if request.endpoint in ("report_api","register_api","health"): return
+        if request.endpoint in ("report_api","register_api","health","site_icon"): return
         if app.config["DEMO"]:
             if request.remote_addr not in ("127.0.0.1","::1"): abort(403)
             return
@@ -253,12 +253,19 @@ def create_app(config=None):
             return Response("Authentication required",401,{"WWW-Authenticate":'Basic realm="ErrataLens"'})
     @app.after_request
     def headers(response):
-        response.headers["Cache-Control"]="no-store"
+        response.headers["Cache-Control"] = "public, max-age=86400" if request.endpoint == "site_icon" else "no-store"
         response.headers["X-Content-Type-Options"]="nosniff"
         response.headers["X-Frame-Options"]="DENY"
         response.headers["Referrer-Policy"]="no-referrer"
         response.headers["Content-Security-Policy"]="default-src 'self'; style-src 'self'; script-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
         return response
+    # Browsers may fetch site icons separately without dashboard credentials.
+    @app.get("/favicon.ico", defaults={"filename": "favicon.ico"})
+    @app.get("/favicon.png", defaults={"filename": "favicon.png"})
+    @app.get("/apple-touch-icon.png", defaults={"filename": "apple-touch-icon.png"})
+    def site_icon(filename):
+        return app.send_static_file(filename)
+
     @app.get("/health")
     def health():
         db().execute("SELECT 1")

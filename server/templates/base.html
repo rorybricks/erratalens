@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{% block title %}ErrataLens{% endblock %}</title>
-<link rel="icon" type="image/svg+xml" sizes="any" href="{{ url_for('static', filename='logo.svg') }}">
+<link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('site_icon', filename='favicon.png') }}">
+<link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('site_icon', filename='apple-touch-icon.png') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
 <body><header><a class="brand" href="{{ url_for('dashboard') }}">
 <img src="{{ url_for('static', filename='logo.svg') }}" width="34" height="34" alt="">ErrataLens</a>
