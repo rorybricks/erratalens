@@ -13,12 +13,42 @@ from app import create_app, initialize, connect, digest, stamp, summary
 
 class AppTests(unittest.TestCase):
     def management_post(self, path, **fields):
-        page = self.client.get(path if path.endswith("/delete") else "/hosts", headers=self.admin)
+        page = self.client.get(path if path.endswith(("/delete", "/revoke")) else "/hosts", headers=self.admin)
         html = page.get_data(as_text=True)
-        if path != "/hosts" and not path.endswith("/delete"):
+        if path != "/hosts" and not path.endswith(("/delete", "/revoke")):
             html = html.split(f'action="{path}"')[1]
         fields["token"] = re.search(r'name="token" value="([^"]+)"', html)[1]
         return self.client.post(path, headers=self.admin, data=fields)
+
+    def test_revoke_requires_confirmation(self):
+        path = "/hosts/lab/revoke"
+        page = self.client.get("/hosts", headers=self.admin).data
+        self.assertIn(b'href="/hosts/lab/revoke"', page)
+        self.assertNotIn(b'action="/hosts/lab/revoke"', page)
+        self.assertEqual(self.client.get(path).status_code, 401)
+        self.assertEqual(self.client.get("/hosts/missing/revoke", headers=self.admin).status_code, 404)
+        confirmation = self.client.get(path, headers=self.admin).get_data(as_text=True)
+        for text in ("Revoke the token for Lab VM?", "Revoke token", "Cancel", "Existing reports"):
+            self.assertIn(text, confirmation)
+        token = re.search(r'name="token" value="([^"]+)"', confirmation)[1]
+        self.assertNotIn(token.encode(), page)
+        self.assertEqual(self.client.post(path, headers=self.admin).status_code, 403)
+        self.assertEqual(self.client.post("/hosts/lab/delete", data={"token": token},
+                                          headers=self.admin).status_code, 403)
+        self.assertEqual(self.send().status_code, 201)
+        self.assertEqual(self.client.post(path, data={"token": token}, headers=self.admin).status_code, 303)
+        self.assertEqual(self.send().status_code, 401)
+        self.assertNotIn(b'href="/hosts/lab/revoke"', self.client.get("/hosts", headers=self.admin).data)
+        self.assertIn(b"Delete permanently", self.client.get("/hosts/lab/delete", headers=self.admin).data)
+
+    def test_revoke_pending_registration(self):
+        result = self.client.post("/api/v1/enrollments", headers=self.admin,
+                                  json={"label":"Waiting","repos":["baseos"]}).json
+        path = "/hosts/" + result["host_id"] + "/revoke"
+        self.assertEqual(self.management_post(path).status_code, 303)
+        response = self.client.post("/api/v1/register", json={"schema_version":1, "agent_version":"0.1.0"},
+                                    headers={"Authorization":"Bearer " + result["registration_token"]})
+        self.assertEqual(response.status_code, 401)
 
     def test_manage_host_lifecycle(self):
         self.assertEqual(self.send().status_code, 201)

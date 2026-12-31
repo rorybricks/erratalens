@@ -22,15 +22,15 @@
 <small>{{ h.id }}</small></div>
 <span>Reporting · {{ h.reporting }}</span>
 {% if not demo %}
-{% for action in ['revoke', 'restore' if h.archived else 'archive'] %}
-{% if action != 'revoke' or h.reporting != 'Revoked' %}
+{% if h.reporting != 'Revoked' %}
+<a class="host-confirm" href="{{ url_for('confirm_host', host_id=h.id, action='revoke') }}">Revoke…</a>
+{% endif %}
+{% set action = 'restore' if h.archived else 'archive' %}
 <form method="post" action="{{ url_for('change_host', host_id=h.id, action=action) }}">
 <input type="hidden" name="token" value="{{ token(action, h.id) }}">
 <button>{{ action|capitalize }}</button>
 </form>
-{% endif %}
-{% endfor %}
-<a class="danger" href="{{ url_for('confirm_delete', host_id=h.id) }}">Delete…</a>
+<a class="host-confirm" href="{{ url_for('confirm_host', host_id=h.id, action='delete') }}">Delete…</a>
 {% endif %}
 </article>
 {% else %}<p>No hosts registered.</p>{% endfor %}

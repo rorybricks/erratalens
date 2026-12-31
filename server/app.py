@@ -395,7 +395,9 @@ def create_app(config=None):
                     required_repos=repos)
 
     def management_token(action, host_id=""):
-        message = json.dumps(["management", action, host_id]).encode()
+        # Reject immediate-revoke forms from tabs opened before the confirmation step.
+        purpose = "confirm-revoke" if action == "revoke" else action
+        message = json.dumps(["management", purpose, host_id]).encode()
         return hmac.new(signing_key, message, "sha256").hexdigest()
 
     def check_management(action, host_id=""):
@@ -428,14 +430,15 @@ def create_app(config=None):
             abort(400, str(exc))
         return render_template("registration.html", **result), 201
 
-    @app.get("/hosts/<host_id>/delete")
-    def confirm_delete(host_id):
+    @app.get("/hosts/<host_id>/<any(delete,revoke):action>")
+    def confirm_host(host_id, action):
         if app.config["DEMO"]:
             abort(403)
         host = db().execute("SELECT id,label FROM hosts WHERE id=?", (host_id,)).fetchone()
         if not host:
             abort(404)
-        return render_template("delete.html", host=host, token=management_token("delete", host_id))
+        return render_template("confirm_host.html", host=host, action=action,
+                               token=management_token(action, host_id))
 
     @app.post("/hosts/<host_id>/<action>")
     def change_host(host_id, action):

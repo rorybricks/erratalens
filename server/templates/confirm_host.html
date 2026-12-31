@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Revoke token' if action == 'revoke' else 'Delete host' }} · ErrataLens{% endblock %}
+{% block content %}
+<dialog open aria-labelledby="confirm-title" aria-describedby="consequences" class="management">
+  <h1 id="confirm-title">{{ 'Revoke the token for' if action == 'revoke' else 'Permanently delete' }} {{ host.label }}?</h1>
+  <code>{{ host.id }}</code>
+  <p id="consequences">
+    {% if action == 'revoke' %}
+    This invalidates the reporting token and any unused registration token. The host can no longer submit reports. Existing reports and history are kept.
+    {% else %}
+    This deletes the host, credentials, tags and all its reports and history. You cannot undo this.
+    {% endif %}
+  </p>
+  <form method="post" class="host-actions" action="{{ url_for('change_host', host_id=host.id, action=action) }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    <a href="{{ url_for('manage_hosts') }}" autofocus>Cancel</a>
+    <button type="submit" class="danger">{{ 'Revoke token' if action == 'revoke' else 'Delete permanently' }}</button>
+  </form>
+</dialog>
+{% endblock %}
