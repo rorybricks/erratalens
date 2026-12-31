@@ -4,6 +4,10 @@ erratalens_repos: >-
   {%- set host = hostvars[inventory_hostname].ansible_facts -%}
   {%- if host.distribution in ['Debian', 'Ubuntu'] -%}
   {{ [host.distribution | lower ~ '-security'] }}
+  {%- elif host.distribution == 'Fedora' -%}
+  {{ ['updates'] }}
+  {%- elif host.distribution in ['Rocky', 'CentOS'] -%}
+  {{ ['baseos', 'appstream'] }}
   {%- elif host.distribution == 'openSUSE Leap' -%}
   {{ ['openSUSE:repo-oss'] if host.distribution_major_version == '16'
      else ['repo-update', 'repo-sle-update', 'repo-backports-update'] }}

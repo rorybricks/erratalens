@@ -24,7 +24,12 @@ Select a host to inspect its inventory and pending advisories. Click either scre
 
 ## Status — v0.1.0 development
 
-The initial Flask/SQLite server and Python agent share a versioned report API. The synthetic demo runs without an AlmaLinux host. DNF4 collection targets AlmaLinux 8, 9 and 10; actual repository/metadata behavior and RPM packaging must be validated on each version before claiming support.
+The Flask/SQLite server and Python agent share a versioned report API.
+The synthetic demo runs without a managed Linux host. The DNF collector
+targets AlmaLinux and RHEL 8–10, Rocky Linux 8–10, CentOS Stream 9–10 and
+Fedora 42+ with DNF5. See [DNF setup and repository defaults](client/README.md#dnf).
+CentOS Stream mirrors often omit security metadata. These checks show
+**Unknown** until the required repositories publish advisory data.
 
 ErrataLens reports **pending vendor security advisories in checked repositories**. It is not a comprehensive vulnerability scanner, does not install patches or reboot hosts, and never treats failed or incomplete collection as proof a host is secure.
 

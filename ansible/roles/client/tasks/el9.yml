@@ -11,7 +11,7 @@
     enabled: true
 
 - name: Initialize DNF metadata verification
-  ansible.builtin.command: dnf -y --disablerepo=* --enablerepo=erratalens makecache
+  ansible.builtin.command: dnf -y --repo=erratalens makecache
   changed_when: false
 
 - name: Install client from signed repository

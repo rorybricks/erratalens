@@ -54,6 +54,17 @@ checks enabled. If `dnf config-manager` is unavailable, install it with
 )
 ```
 
+Rocky Linux 9/10 and CentOS Stream 9/10 use the same DNF4 commands.
+Fedora 42+ uses the same signed noarch package from the `el9` path.
+On Fedora install `dnf5-plugins` and replace the two DNF commands above
+with the following after verifying and importing the key.
+
+```bash
+sudo dnf5 config-manager addrepo --from-repofile=https://rorybricks.github.io/erratalens/el9/erratalens.repo
+sudo dnf5 install erratalens-client
+```
+
+Check [repository scope and metadata availability](../client/README.md#dnf).
 Follow the [client enrollment guide](../client/README.md) after installation.
 
 Both the [Pages homepage](https://rorybricks.github.io/erratalens/) and

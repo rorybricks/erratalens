@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import sqlite3
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -42,6 +43,78 @@ def runner(output="",stderr="",updateinfo=True,checksum_ok=True):
     return invoke
 
 class CollectorTests(unittest.TestCase):
+    def test_rpm_distributions(self):
+        for distro, version in (("fedora", "43"), ("rocky", "8.10"), ("rocky", "9.6"),
+                                ("rocky", "10.0"), ("centos", "9"), ("centos", "10")):
+            info = dict(ID=distro, VERSION_ID=version)
+            repos = agent.default_repos(info, "x86_64")
+            self.assertEqual(repos, ["updates"] if distro == "fedora" else ["baseos", "appstream"])
+            with patch.object(agent, "os_info", return_value=info), patch.object(agent, "reboot_hint", return_value={}), \
+                    patch.object(agent, "check_repo", return_value=("fresh", [])) as check:
+                report = agent.build_report("lab", repos, collect_inventory=False)
+                self.assertEqual(report["status"], "complete")
+                self.assertEqual(report["os_id"], distro)
+                self.assertEqual(check.call_count, len(repos))
+                check.assert_called_with(sorted(repos)[-1], dnf5=distro == "fedora")
+                check.return_value = ("no_advisory_metadata", [])
+                self.assertEqual(agent.build_report("lab", repos, collect_inventory=False)["status"], "failed")
+
+    def test_legacy_and_rolling_releases(self):
+        for distro, version in (("centos", "7"), ("centos", "8"), ("fedora", "rawhide"), ("rocky", "7")):
+            with patch.object(agent, "os_info", return_value=dict(ID=distro, VERSION_ID=version)):
+                report = agent.build_report("lab", ["test"], lambda _: self.fail("unexpected scan"),
+                                            collect_inventory=False)
+                self.assertEqual(report["status"], "failed")
+
+    def test_dnf5_metadata_and_output(self):
+        row = dict(name=AID, type="security", severity="important", nevra=PKG)
+        def run(args):
+            self.assertEqual(args[0], "dnf5")
+            self.assertIn("--repo=baseos", args)
+            self.assertIn("--json", args)
+            self.assertIn("--security", args)
+            return runner(json.dumps([row, row]))(args)
+        self.assertEqual(agent.check_repo("baseos", run, dnf5=True),
+                         ("fresh", [dict(id=AID, severity="Important", packages=[PKG], cves=[CVE])]))
+        for output in ("", "{}", "[null]", json.dumps([dict(row, type="bugfix")]),
+                       json.dumps([dict(row, name="missing")]), json.dumps([dict(row, severity="invalid")])):
+            self.assertEqual(agent.check_repo("baseos", runner(output), dnf5=True), ("failed", []))
+        self.assertEqual(agent.check_repo("baseos", runner("[]"), dnf5=True), ("fresh", []))
+        self.assertEqual(agent.check_repo("baseos", runner("[]", updateinfo=False), dnf5=True),
+                         ("no_advisory_metadata", []))
+
+    @unittest.skipUnless(shutil.which("zstd"), "requires zstd")
+    def test_fedora_zstd_bugzilla_cves(self):
+        aid = "FEDORA-2026-123456789a"
+        xml = f"""<updates><update><id>{aid}</id><references>
+            <reference type="bugzilla" title="{CVE} example package issue"/>
+            <reference type="bugzilla" title="{CVE} repeated"/>
+            <reference type="bugzilla" title="CVE-2026-1 invalid"/>
+            </references></update></updates>"""
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory)
+            repo = cache / "repodata"
+            repo.mkdir()
+            data = subprocess.check_output(["zstd", "-qc"], input=xml.encode())
+            (repo / "updateinfo.xml.zst").write_bytes(data)
+            (repo / "repomd.xml").write_text(f"""<repomd><data type="updateinfo">
+                <checksum type="sha256">{hashlib.sha256(data).hexdigest()}</checksum>
+                <location href="repodata/updateinfo.xml.zst"/></data></repomd>""")
+            self.assertEqual(agent.verify_metadata(cache), {aid: {CVE}})
+
+    def test_rpm_vendor_links_and_lifecycle(self):
+        from advisories import vendor_link
+        from inventory import describe
+        self.assertEqual(vendor_link("fedora", "43", "FEDORA-2026-123456789a"),
+                         "https://bodhi.fedoraproject.org/updates/FEDORA-2026-123456789a")
+        self.assertEqual(vendor_link("rocky", "9.6", "RLSA-2026:1234"),
+                         "https://errata.rockylinux.org/RLSA-2026:1234")
+        self.assertIsNone(vendor_link("centos", "9", "RLSA-2026:1234"))
+        now = datetime.now(timezone.utc)
+        for distro, end in (("centos", "2027-05-31"), ("rocky", "2032-05-31")):
+            info = describe(dict(os_id=distro, os_version="9"), now, now)
+            self.assertEqual(info["lifecycle"]["end"], end)
+
     def test_optional_inventory_and_privacy(self):
         def probe(args):
             if args[0] == "ip":
