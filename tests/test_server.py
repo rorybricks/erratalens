@@ -17,6 +17,8 @@ class AppTests(unittest.TestCase):
         html = page.get_data(as_text=True)
         if path != "/hosts" and not path.endswith(("/delete", "/revoke")):
             html = html.split(f'action="{path}"')[1]
+        if path == "/hosts":
+            fields["form_key"] = re.search(r'name="form_key" value="([^"]+)"', html)[1]
         fields["token"] = re.search(r'name="token" value="([^"]+)"', html)[1]
         return self.client.post(path, headers=self.admin, data=fields)
 
@@ -59,6 +61,9 @@ class AppTests(unittest.TestCase):
         self.assertEqual(self.send().status_code, 401)
         self.assertEqual(self.history_rows()[-1]["Hosts"], "1")
         self.assertEqual(self.management_post("/hosts/lab/archive").status_code, 303)
+        history = self.client.get("/history", headers=self.admin).data
+        self.assertIn(b"Daily breakdown", history)
+        self.assertNotIn(b"None%", history)
         for url in ("/", "/reports/csv", "/advisories.csv"):
             self.assertNotIn(b"Lab VM", self.client.get(url, headers=self.admin).data)
         self.assertIn(b"Lab VM", self.client.get("/hosts/lab", headers=self.admin).data)
@@ -71,6 +76,26 @@ class AppTests(unittest.TestCase):
         with connect(self.path) as db:
             for table in ("hosts", "reports", "first_seen", "host_archives"):
                 self.assertIsNone(db.execute(f"SELECT 1 FROM {table}").fetchone())
+
+    def test_add_host_validation_and_resubmission(self):
+        invalid = self.management_post("/hosts", label="<VM>", repos="bad repo")
+        self.assertEqual(invalid.status_code, 400)
+        self.assertIn(b'role="alert"', invalid.data)
+        self.assertIn(b'value="&lt;VM&gt;"', invalid.data)
+        self.assertIn(b'value="bad repo"', invalid.data)
+        html = invalid.get_data(as_text=True)
+        fields = {k: re.search(f'name="{k}" value="([^"]+)"', html)[1] for k in ("token", "form_key")}
+        fields.update(label="New VM", repos="baseos")
+        def submit():
+            return self.client.post("/hosts", headers=self.admin, data=fields)
+        self.assertEqual(submit().status_code, 201)
+        self.assertEqual(submit().status_code, 303)
+        self.clock += timedelta(days=2)
+        self.assertEqual(submit().status_code, 303)
+        with connect(self.path) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM hosts WHERE label='New VM'").fetchone()[0], 1)
+        fields["form_key"] += "x"
+        self.assertEqual(submit().status_code, 403)
 
     def test_add_host_from_web(self):
         response = self.management_post("/hosts", label="New VM", repos="baseos, appstream")

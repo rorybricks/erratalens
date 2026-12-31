@@ -5,10 +5,16 @@
 {% if not demo %}
 <section class="panel management">
 <h2>Add host</h2>
-<form method="post" class="host-actions">
-<input type="hidden" name="token" value="{{ token('add') }}">
-<label>Host label <input name="label" required maxlength="120" placeholder="web-01"></label>
-<label>Required repository IDs, comma-separated <input name="repos" required placeholder="baseos, appstream"></label>
+{% if error %}
+<p role="alert">{{ error }}. {% if error == "Invalid repo" %}Repository IDs must start with a letter or digit and contain only letters, digits, dots, underscores, colons or hyphens.{% endif %}</p>
+{% elif request.args.get('notice') == 'submitted' %}
+<p role="status">This form was already submitted or has expired. No additional host was created.</p>
+{% endif %}
+<form method="post" class="host-actions" action="{{ url_for('add_host') }}">
+<input type="hidden" name="form_key" value="{{ form_key }}">
+<input type="hidden" name="token" value="{{ token('add', form_key) }}">
+<label>Host label <input name="label" value="{{ request.form.get('label', '') }}" required maxlength="120" placeholder="web-01"></label>
+<label>Required repository IDs, comma-separated <input name="repos" value="{{ request.form.get('repos', '') }}" required placeholder="baseos, appstream"></label>
 <button>Get registration token</button>
 </form>
 <p>Each token registers one host and expires after 24 hours.</p>

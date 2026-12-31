@@ -59,9 +59,9 @@
   {% endfor %}
   <button>Apply</button><a href="{{ url_for('history') }}">Reset</a>
 </form>
-{% if today.total %}
+{% if peak %}
 <div class="metrics host-metrics">
-  <div><small>Compliance today</small><strong>{{ today.percent }}%</strong><span>{{ today.Compliant }} of {{ today.total }} hosts</span></div>
+  <div><small>Compliance today</small><strong>{{ today.percent ~ '%' if today.total else '—' }}</strong><span>{{ today.Compliant }} of {{ today.total }} hosts</span></div>
   {% for state, note in [('Compliant','No pending advisories'),('Pending','Security updates available'),('Unknown','Missing, stale or incomplete')] %}
   <div><small>{{ state }} today</small><strong>{{ today[state] }}</strong><span>{{ note }}</span></div>
   {% endfor %}

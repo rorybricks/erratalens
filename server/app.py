@@ -37,6 +37,8 @@ CREATE VIEW IF NOT EXISTS active_hosts AS
  SELECT * FROM hosts WHERE id NOT IN (SELECT host_id FROM host_archives WHERE restored IS NULL);
 CREATE TABLE IF NOT EXISTS host_tags (
  host_id TEXT PRIMARY KEY REFERENCES hosts(id), team TEXT NOT NULL, environment TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS submitted_host_forms (
+ digest TEXT PRIMARY KEY, expires TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS enrollments (
  token_hash TEXT PRIMARY KEY, host_id TEXT UNIQUE NOT NULL REFERENCES hosts(id),
  expires TEXT NOT NULL);
@@ -373,7 +375,7 @@ def create_app(config=None):
         except (ValueError,TypeError,OverflowError) as e:
             return jsonify(error=str(e)),400
         return jsonify(status=result),code
-    def issue_enrollment(label, repo_ids, hours):
+    def issue_enrollment(label, repo_ids, hours, form_key=None):
         label = string(label, "label", 120)
         if not label.isprintable():
             raise ValueError("Invalid label")
@@ -387,6 +389,14 @@ def create_app(config=None):
         clock = app.config["NOW"]()
         expires = stamp(clock + timedelta(hours=hours))
         with db():
+            # Claim the web form in the same transaction as host creation.
+            if form_key:
+                deadline = form_key.split("|", 1)[0]
+                db().execute("DELETE FROM submitted_host_forms WHERE expires <= ?", (stamp(clock),))
+                if deadline <= stamp(clock) or not db().execute(
+                        "INSERT OR IGNORE INTO submitted_host_forms VALUES (?,?)",
+                        (digest(form_key), deadline)).rowcount:
+                    return None
             db().execute("INSERT INTO hosts VALUES (?,?,?,?,?)",
                          (host_id, label, json.dumps(repos), None, stamp(clock)))
             db().execute("INSERT INTO enrollments VALUES (?,?,?)",
@@ -407,7 +417,7 @@ def create_app(config=None):
             abort(403)
 
     @app.get("/hosts")
-    def manage_hosts():
+    def manage_hosts(error=None):
         rows = db().execute("""
             SELECT h.id, h.label, a.host_id IS NOT NULL AS archived,
                    CASE WHEN h.token_hash IS NOT NULL THEN 'Enabled'
@@ -417,17 +427,23 @@ def create_app(config=None):
             FROM hosts h LEFT JOIN enrollments e ON e.host_id=h.id
             LEFT JOIN host_archives a ON a.host_id=h.id AND a.restored IS NULL
             ORDER BY archived, h.label, h.id""", (stamp(app.config["NOW"]()),))
+        deadline = stamp(app.config["NOW"]() + timedelta(hours=24))
+        form_key = deadline + "|" + secrets.token_urlsafe(16)
         return render_template("manage.html", hosts=rows, token=management_token,
+                               form_key=form_key, error=error,
                                demo=app.config["DEMO"])
 
     @app.post("/hosts")
     def add_host():
-        check_management("add")
+        form_key = request.form.get("form_key") or abort(403)
+        check_management("add", form_key)
         try:
             result = issue_enrollment(request.form.get("label"),
-                                      request.form.get("repos", "").split(","), 24)
+                                      request.form.get("repos", "").split(","), 24, form_key)
         except ValueError as exc:
-            abort(400, str(exc))
+            return manage_hosts(str(exc)), 400
+        if result is None:
+            return redirect(url_for("manage_hosts", notice="submitted"), code=303)
         return render_template("registration.html", **result), 201
 
     @app.get("/hosts/<host_id>/<any(delete,revoke):action>")
