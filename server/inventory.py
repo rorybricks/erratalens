@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Optional host facts and EL major-release maintenance dates."""
+"""Optional host facts and major-release maintenance dates."""
 from datetime import date, datetime, timedelta, timezone
 from ipaddress import ip_address
 
 # Standard maintenance only. See the vendor links in the host view.
 MAINTENANCE_END = {"8": date(2029, 5, 31), "9": date(2032, 5, 31), "10": date(2035, 5, 31)}
+DEBIAN_LTS_END = {"12": date(2028, 6, 30), "13": date(2030, 6, 30)}
 VENDORS = {
+    "debian": ("Debian", "https://www.debian.org/releases/"),
     "almalinux": ("AlmaLinux", "https://wiki.almalinux.org/release-notes/"),
     "rhel": ("RHEL", "https://access.redhat.com/support/policy/updates/errata"),
 }
@@ -59,10 +61,12 @@ def describe(report, observed, current):
             info["patch_age"] = (observed - upgraded).days
     vendor = VENDORS.get(report.get("os_id"))
     major = report.get("os_version", "").split(".")[0]
-    if vendor and major in MAINTENANCE_END:
-        end = MAINTENANCE_END[major]
+    debian = report.get("os_id") == "debian"
+    dates = DEBIAN_LTS_END if debian else MAINTENANCE_END
+    if vendor and major in dates:
+        end = dates[major]
         days = (end - current.date()).days
         info["lifecycle"] = dict(name=f"{vendor[0]} {major}", url=vendor[1], end=end.isoformat(),
-                                 days=days, status="Ended" if days < 0 else
+                                 days=days, scope="LTS" if debian else "standard support", status="Ended" if days < 0 else
                                  "Ending soon" if days <= 180 else "In maintenance window")
     return info

@@ -1,5 +1,5 @@
 ---
-erratalens_repos: [baseos, appstream, extras]
+erratalens_repos: "{{ ['debian-security'] if hostvars[inventory_hostname].ansible_facts.distribution == 'Debian' else ['baseos', 'appstream', 'extras'] }}"
 erratalens_state_dir: "{{ lookup('ansible.builtin.env', 'HOME') }}/.local/state/erratalens"
 erratalens_collect_inventory: true
 erratalens_include_network: false

@@ -1,4 +1,4 @@
-# Signed EL9 repository
+# Signed EL9 and Debian repositories
 
 ## One-time setup
 
@@ -60,3 +60,32 @@ Both the [Pages homepage](https://rorybricks.github.io/erratalens/) and
 [EL9 repository](https://rorybricks.github.io/erratalens/el9/) list the
 current signed package, public key, and metadata. The signing job generates
 both pages from the files in the same deployment.
+
+## Debian
+
+The same Pages deployment publishes a flat APT repository for Debian 12
+and 13. APT verifies the signed InRelease file, package index and package
+hashes. The signing environment and fingerprint are shared with EL9.
+Install `curl`, `gpg` and `ca-certificates` first. Use the fingerprint
+provided separately by the administrator to replace the placeholder.
+
+```bash
+(
+  set -eu
+  expected=REPLACE_WITH_40_HEX_DIGITS
+  key=$(mktemp)
+  trap 'rm -f "$key"' EXIT
+  curl -fsSL https://rorybricks.github.io/erratalens/apt/erratalens.asc -o "$key"
+  actual=$(gpg --batch --show-keys --with-colons "$key" | awk -F: '$1=="fpr"{print $10}')
+  test "$actual" = "$expected"
+  sudo install -Dm644 "$key" /etc/apt/keyrings/erratalens.asc
+  echo 'deb [signed-by=/etc/apt/keyrings/erratalens.asc] https://rorybricks.github.io/erratalens/apt/ ./' |
+    sudo tee /etc/apt/sources.list.d/erratalens.list
+  sudo apt update
+  sudo apt install erratalens-client
+)
+```
+
+The ErrataLens archive distributes the client. Keep the official Debian
+security repository enabled separately. See [Debian collection](../client/README.md#debian)
+and [automatic enrollment](../client/README.md#automatic-enrollment).

@@ -2,6 +2,36 @@
 
 A scheduled, read-only Python collector. No remote command execution, patch installation or inbound network service.
 
+## Debian
+
+For Debian 12 (bookworm) and 13 (trixie), follow the [signed APT setup](../packaging/README.md#debian).
+For a local build run `make deb` and `sudo apt install ./dist/erratalens-client_*_all.deb`.
+Configure the server URL and enroll with just `debian-security`. The package
+includes the same timer as EL and leaves it disabled until configured.
+
+```bash
+sudo apt update
+sudo erratalens-client --json
+```
+
+Keep APT lists current using the system's normal refresh schedule. The client
+reads the local APT indexes and never installs updates or refreshes lists.
+It requires trusted Debian-Security metadata for the matching release, checks
+InRelease expiry and package-index hashes, and requires main coverage for
+each installed architecture. Missing, invalid or expired lists prevent a
+complete check. Keep signature verification enabled on your Debian sources.
+
+An update means a version in the checked security archive exceeds the
+installed version according to dpkg. This includes held packages. It does
+not resolve APT pins or simulate installation. Findings are grouped by
+source package as `DEB:<source>` with plus signs encoded as underscores.
+These IDs are local groupings, not Debian advisory numbers. Security fixes
+available only through other archives are outside this scope.
+
+Patch age uses successfully configured upgrades in dpkg.log and dpkg.log.1.
+Missing history leaves the date unknown. A present `/run/reboot-required`
+sets the reboot hint to true. Its absence is inconclusive.
+
 ## Install on a disposable AlmaLinux VM first
 
 ```bash
@@ -22,7 +52,7 @@ for that host in `/etc/erratalens/registration.token` (root-owned, mode
 0600). Never bake a token or a registered state file into a machine image.
 
 Starting with RPM 0.1.0-4, the first scheduled or manual upload registers
-the host automatically. With the RPM installed, enable the timer to enroll
+the host automatically. With the package installed, enable the timer to enroll
 on its next hourly run. To report immediately, run the upload first.
 
 ```bash
@@ -45,7 +75,7 @@ disable its timer, revoke it on the server, remove any staged registration
 token and then run `sudo erratalens-client --unregister` locally.
 Local unregister alone does not revoke credentials.
 
-To inspect locally with no server, run `sudo erratalens-client --json --repo baseos --repo appstream --repo extras` (replace IDs with the intended scope). Output includes local RPM inventory for review; only structured advisory reports and configured host facts are uploaded. An unsupported or unrecognized collection result never implies that the system is clean.
+To inspect locally with no server, run `sudo erratalens-client --json --repo baseos --repo appstream --repo extras` (replace IDs with the intended scope). Output includes local package inventory for review; only structured advisory reports and configured host facts are uploaded. An unsupported or unrecognized collection result never implies that the system is clean.
 
 ## DNF adapter (experimental, DNF4 only)
 

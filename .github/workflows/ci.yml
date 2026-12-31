@@ -28,6 +28,16 @@ jobs:
         run: |
           python client/erratalens-client.py --version
           python client/erratalens-client.py --help
+  deb:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: erratalens-client-debian
+          path: dist/*.deb
+          if-no-files-found: error
   rpm:
     runs-on: ubuntu-latest
     steps:
@@ -152,7 +162,7 @@ jobs:
           if-no-files-found: error
 
   repository:
-    needs: [tests, rpm, container, collection]
+    needs: [tests, rpm, deb, container, collection]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -162,9 +172,22 @@ jobs:
         with:
           name: erratalens-client-el9
           path: input
+      - uses: actions/download-artifact@v4
+        with:
+          name: erratalens-client-debian
+          path: dist
+      - run: bash packaging/prepare-apt.sh
       - run: docker build -f packaging/Containerfile -t rpm-signer .
       - name: Verify signing and installation with a disposable key
-        run: docker run --rm --network none -v "$PWD/input:/input:ro" rpm-signer test
+        run: |
+          mkdir -m 755 site
+          docker run --rm --network none -v "$PWD/input:/input:ro" -v "$PWD/site:/site" rpm-signer test
+      - name: Install from the signed APT repository and check Debian security coverage
+        run: |
+          for version in 12 13; do
+            docker run --rm -v "$PWD/site:/site:ro" -v "$PWD/packaging:/checks:ro" \
+              "debian:$version-slim" bash /checks/test-apt.sh
+          done
 
   sign-repository:
     needs: repository
@@ -179,13 +202,18 @@ jobs:
         with:
           name: erratalens-client-el9
           path: input
+      - uses: actions/download-artifact@v4
+        with:
+          name: erratalens-client-debian
+          path: dist
+      - run: bash packaging/prepare-apt.sh
       - run: docker build -f packaging/Containerfile -t rpm-signer .
       - name: Sign the Pages repository
         env:
           SIGNING_FINGERPRINT: ${{ vars.ERRATALENS_SIGNING_FINGERPRINT }}
           PRIVATE_KEY: ${{ secrets.ERRATALENS_SIGNING_KEY }}
         run: |
-          mkdir site
+          mkdir -m 755 site
           printf '%s' "$PRIVATE_KEY" | docker run --rm -i --network none -e SIGNING_FINGERPRINT \
             -v "$PWD/input:/input:ro" -v "$PWD/site:/site" rpm-signer sign
       - uses: actions/upload-pages-artifact@v3

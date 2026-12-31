@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ErrataLens · EL9 package repository</title>
+<title>ErrataLens · Linux package repositories</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#f4f7fa;color:#102d45;font:16px/1.6 system-ui,sans-serif}
@@ -36,17 +36,17 @@ footer{padding:24px 0;display:flex;flex-wrap:wrap;gap:20px;font-size:14px}
 <svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="#68e4ce" stroke-width="2.6" aria-hidden="true"><path d="M16 2 29 7v9q0 10-13 16Q3 26 3 16V7Z"/><circle cx="15" cy="15" r="5"/><path d="m19 19 5 5"/></svg>
 ErrataLens</strong><a href="https://github.com/rorybricks/erratalens">GitHub</a></nav></header>
 <main>
-<p class="eyebrow">ENTERPRISE LINUX 9</p>
-<h1>Signed DNF repository</h1>
-<p>Install the ErrataLens client on AlmaLinux 9 or RHEL 9 to report pending security advisories.</p>
+<p class="eyebrow">ENTERPRISE LINUX 9 · DEBIAN 12 AND 13</p>
+<h1>Signed package repositories</h1>
+<p>Install the ErrataLens client on AlmaLinux 9, RHEL 9 or Debian 12 and 13 to report pending security advisories.</p>
 <section>
-<h2>Repository files</h2>
+<h2>EL9 repository files</h2>
 <a class="file" href="@BASE@erratalens.repo">erratalens.repo <span>DNF configuration ↓</span></a>
 <a class="file" href="@BASE@RPM-GPG-KEY-ErrataLens">RPM-GPG-KEY-ErrataLens <span>Public signing key ↓</span></a>
 <a class="file" href="@BASE@@RPM@">@RPM@ <span>Signed client package ↓</span></a>
 </section>
 <section>
-<h2>Install the client</h2>
+<h2>Install on Enterprise Linux 9</h2>
 <p>Confirm this fingerprint with your repository administrator through a separate channel.</p>
 <code class="key">@KEY@</code>
 <p>Follow the <a href="https://github.com/rorybricks/erratalens/blob/main/packaging/README.md#client-installation">guide to verify and import the signing key</a>. Then add the repository and install the client.</p>
@@ -54,6 +54,13 @@ ErrataLens</strong><a href="https://github.com/rorybricks/erratalens">GitHub</a>
 sudo dnf install erratalens-client</code></pre>
 <p>If <code>dnf config-manager</code> is unavailable, run <code>sudo dnf install dnf-plugins-core</code> first.</p>
 <p>Use <a href="https://github.com/rorybricks/erratalens/blob/main/client/README.md#automatic-enrollment">automatic enrollment</a> to register the client on its first upload.</p>
+</section>
+<section>
+<h2>Install on Debian 12 or 13</h2>
+<p>Verify the <a href="/erratalens/apt/erratalens.asc">APT signing key</a> against the fingerprint above. Follow the <a href="https://github.com/rorybricks/erratalens/blob/main/packaging/README.md#debian">signed APT setup guide</a>, then install the client.</p>
+<pre><code>sudo apt update
+sudo apt install erratalens-client</code></pre>
+<p>Enroll with the repository ID <code>debian-security</code>.</p>
 </section>
 <footer>
 <a href="@BASE@repodata/repomd.xml">Repository metadata</a>

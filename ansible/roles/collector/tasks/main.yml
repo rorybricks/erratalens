@@ -1,4 +1,10 @@
 ---
+- name: Detect distribution for the default security repository
+  ansible.builtin.setup:
+    gather_subset: ["!all", "!min", "distribution"]
+    filter: ansible_distribution
+  when: ansible_facts.distribution is not defined
+
 - name: Collect security advisories without installing the agent
   rorybricks.erratalens.scan:
     collect_inventory: "{{ erratalens_collect_inventory }}"

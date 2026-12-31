@@ -15,6 +15,14 @@ ErrataLens reports **pending vendor security advisories in checked repositories*
 | API contract | [docs/api.md](docs/api.md) |
 | Regression and synthetic integration tests | [tests/](tests/) |
 
+## Debian 12 and 13
+
+Install the client through the [signed APT repository](packaging/README.md#debian)
+or use the [agentless Ansible role](ansible/README.md#agentless-collection).
+Use the enrollment scope `debian-security`. The [Debian checks](client/README.md#debian)
+use local Debian security indexes. They report package updates grouped by
+source with unknown severity and no CVE mapping.
+
 ## Automatic agent enrollment
 
 The [Ansible playbook](ansible/README.md) provisions one-time credentials
@@ -50,9 +58,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.
 
 ## Build and install
 
-Run `make` from the repository root with GNU Make and Docker BuildKit.
-The individual targets are `make rpm`, `make container` and `make quadlet`.
-GitHub Actions also provides the unsigned AlmaLinux 9 client RPM and a
+Run `make` from the repository root with GNU Make, Docker BuildKit and dpkg-deb.
+The individual targets are `make deb`, `make rpm`, `make container` and `make quadlet`.
+GitHub Actions also provides the Debian client package, unsigned AlmaLinux 9 RPM and a
 server bundle with the matching image archive and rootless Podman unit.
 Extract the artifacts into `dist/` to use these commands.
 
@@ -116,6 +124,6 @@ clients. CI builds the collection as the `erratalens-ansible` artifact.
 ## Agentless reporting
 
 Use the [Ansible collector](ansible/README.md#agentless-collection) to
-report from SSH targets without installing an RPM or timer. The fleet
+report from SSH targets without installing a package or timer. The fleet
 dashboard can filter hosts by Agent or Ansible. Host history records
 the method of each attempt.

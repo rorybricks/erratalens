@@ -24,7 +24,7 @@
   {% for level in ['Critical','Important'] %}
   <div><small>{{ level }} advisories</small><strong class="{{ 'urgent' if h.counts[level] else '' }}">{{ h.counts[level] if h.good_at else '—' }}</strong><span>Last complete check</span></div>
   {% endfor %}
-  <div><small>Patch age</small><strong>{{ inv.patch_age ~ (' day' if inv.patch_age == 1 else ' days') if inv.patch_age is defined else 'Unknown' }}</strong><span>At check · DNF upgrades</span></div>
+  <div><small>Patch age</small><strong>{{ inv.patch_age ~ (' day' if inv.patch_age == 1 else ' days') if inv.patch_age is defined else 'Unknown' }}</strong><span>At check · {{ 'dpkg' if h.debian else 'DNF' }} upgrades</span></div>
   <div><small>Reboot required</small><strong class="{{ 'urgent' if h.reboot == 'Required' else '' }}">{{ 'Yes' if h.reboot == 'Required' else h.reboot }}</strong><span>Latest reboot check</span></div>
 </div>
 <div class="host-tabs">
@@ -57,16 +57,16 @@
       <dl class="facts">
       {{ field('Patch compliance', h.compliance) }}
       {{ field('SELinux', inv.selinux) }}
-      {{ field('Last DNF upgrade (UTC)', inv.upgrade_date) }}
+      {{ field('Last dpkg upgrade (UTC)' if h.debian else 'Last DNF upgrade (UTC)', inv.upgrade_date) }}
       {{ field('Running kernel', h.running_kernel) }}
       {{ field('Latest installed kernel', inv.latest_kernel) }}
       {{ field('Kernel comparison', ('Matches' if h.running_kernel == inv.latest_kernel else 'Different') if inv.latest_kernel and h.running_kernel != 'unknown' else 'Unknown') }}
-      {{ field('Installed RPMs', inv.package_count) }}
+      {{ field('Installed packages', inv.package_count) }}
       <div><dt>OS lifecycle</dt><dd>
         {% set life = inv.lifecycle %}
         {% if life %}
           <span class="badge {{ 'danger' if life.days < 0 else 'warn' if life.days <= 180 else 'good' }}">{{ life.status }}</span>
-          <small><a href="{{ life.url }}">{{ life.name }} standard support</a> {{ 'ended' if life.days < 0 else 'ends' }} {{ life.end }}</small>
+          <small><a href="{{ life.url }}">{{ life.name }} {{ life.scope }}</a> {{ 'ended' if life.days < 0 else 'ends' }} {{ life.end }}</small>
         {% else %}Unknown{% endif %}
       </dd></div>
       </dl>
@@ -82,6 +82,7 @@
   </details>
 </div>
 <div class="tab-content advisory-tab">
+{% if h.debian %}<p class="snapshot">DEB entries group pending security updates by source package. APT indexes do not supply advisory severity or CVE mappings. Debian LTS covers selected packages and architectures.</p>{% endif %}
 <p class="snapshot">Last complete check · {{ h.good_at[:16]|replace('T',' ') ~ ' UTC' if h.good_at else 'Never' }}</p>
 <section class="panel"><div class="panel-title"><h2>Pending advisories · last complete snapshot</h2></div>
 {% if not h.good_at %}<div class="empty">No complete snapshot. Pending advisory status is unknown.</div>{% elif not h.findings %}<div class="empty">No pending security advisories in checked repositories.</div>{% else %}<div class="scroll"><table><thead><tr><th>Advisory</th><th>Vendor severity</th><th>Packages reported</th><th>CVEs</th></tr></thead><tbody>{% for a in h.findings %}<tr><td>{{ a.id }}</td><td><span class="badge {{ 'danger' if a.severity=='Critical' else 'warn' if a.severity=='Important' else 'muted' }}">{{ a.severity }}</span></td><td>{% for p in a.packages %}<code>{{ p }}</code><br>{% endfor %}</td><td>{% for c in a.cves %}{{ c }}<br>{% endfor %}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
@@ -89,7 +90,7 @@
 </div>
 <div class="tab-content packages-tab">
 <section class="panel">
-  <div class="panel-title"><h2>Packages in pending advisories</h2><p>{{ inv.package_count|default('Unknown') }} installed RPMs at the latest check. The table lists packages reported with pending advisories at the last complete check.</p></div>
+  <div class="panel-title"><h2>Packages in pending advisories</h2><p>{{ inv.package_count|default('Unknown') }} installed packages at the latest check. The table lists packages reported with pending advisories at the last complete check.</p></div>
   {% if packages %}
   <div class="scroll"><table><thead><tr><th>Package</th><th>Advisories</th></tr></thead><tbody>
   {% for name, ids in packages|dictsort %}<tr><td><code>{{ name }}</code></td><td>{{ ids|join(', ') }}</td></tr>{% endfor %}
