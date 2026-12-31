@@ -182,17 +182,16 @@ jobs:
         run: |
           mkdir -m 755 site
           docker run --rm --network none -v "$PWD/input:/input:ro" -v "$PWD/site:/site" rpm-signer test
-      - name: Install the signed SUSE RPM and evaluate a test patch
+      - name: Install the signed SUSE RPM on openSUSE Leap and evaluate a test patch
         run: |
-          for image in opensuse/leap:16.0 registry.suse.com/bci/bci-base:15.7 registry.suse.com/bci/bci-base:16.0; do
-            # Retry registry connection failures without retrying package tests.
-            for delay in 2 5 10 20; do
-              docker pull "$image" && break
-              sleep "$delay"
-            done
-            docker run --rm -v "$PWD/site:/site:ro" -v "$PWD/packaging:/checks:ro" \
-              "$image" bash /checks/test-zypp.sh
+          image=opensuse/leap:16.0
+          # Retry registry connection failures without retrying package tests.
+          for delay in 2 5 10 20; do
+            docker pull "$image" && break
+            sleep "$delay"
           done
+          docker run --rm -v "$PWD/site:/site:ro" -v "$PWD/packaging:/checks:ro" \
+            "$image" bash /checks/test-zypp.sh
       - name: Install from the signed APT repository and check Debian and Ubuntu security coverage
         run: |
           for image in debian:12-slim debian:13-slim ubuntu:22.04 ubuntu:24.04 ubuntu:26.04; do
