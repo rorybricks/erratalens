@@ -123,10 +123,13 @@ upload hardware serials, MAC addresses, machine IDs or the full RPM list.
 
 Debian 12 and 13 use `repos: ["debian-security"]` for enrollment.
 Ubuntu 22.04, 24.04 and 26.04 LTS use `repos: ["ubuntu-security"]`.
-The report groups security archive updates under `DEB:` (Debian) or `UBUNTU:` (Ubuntu) source-package
-identifiers. The package list contains `name:architecture=version` entries
-for available versions. APT does not supply a severity or CVE mapping, so
-these findings use `Unknown` and an empty CVE list.
+APT findings use Debian DSA or DLA IDs and Ubuntu USN IDs when a
+[vendor notice matches](../client/README.md#apt-vendor-advisories).
+The `cves` array contains notice references. A single available package
+(`name:architecture=version`) can appear in multiple notices. Without a
+match the collector retains `DEB:<source>` or `UBUNTU:<source>`, severity
+`Unknown` and an empty CVE list. Schema v1 accepts up to 4,096 CVEs per
+advisory within the existing 2 MiB request limit.
 
 SLES and openSUSE Leap enroll with Zypper update repository aliases.
 Security findings use vendor patch IDs and referenced CVEs. The Zypper

@@ -33,6 +33,8 @@ def record_history(db, report):
 
 
 def vendor_link(distro, version, aid):
+    if distro == "debian" and re.fullmatch(r"(?:DSA|DLA)-[0-9]+-[0-9]+", aid):
+        return "https://security-tracker.debian.org/tracker/" + aid
     if distro == "rhel" and re.fullmatch(r"RHSA-[0-9]{4}:[0-9]+", aid):
         return "https://access.redhat.com/errata/" + aid
     major = version.split(".")[0]

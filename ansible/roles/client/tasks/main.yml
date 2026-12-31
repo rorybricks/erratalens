@@ -62,6 +62,9 @@
       enabled = {{ erratalens_collect_inventory | bool | lower }}
       include_network = {{ erratalens_include_network | bool | lower }}
 
+      [apt]
+      vendor_advisories = {{ erratalens_vendor_advisories | bool | lower }}
+
 - name: Register new clients
   when: not erratalens_state.stat.exists
   block:

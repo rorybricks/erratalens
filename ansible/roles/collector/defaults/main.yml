@@ -14,3 +14,4 @@ erratalens_repos: >-
 erratalens_state_dir: "{{ lookup('ansible.builtin.env', 'HOME') }}/.local/state/erratalens"
 erratalens_collect_inventory: true
 erratalens_include_network: false
+erratalens_vendor_advisories: true
