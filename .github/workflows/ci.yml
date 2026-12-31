@@ -13,8 +13,8 @@ jobs:
       matrix:
         python: ['3.11', '3.12']
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -r server/requirements.txt
@@ -31,9 +31,9 @@ jobs:
   deb:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: make deb
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: erratalens-client-debian
           path: dist/*.deb
@@ -41,9 +41,9 @@ jobs:
   rpm:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: make rpm
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: erratalens-client-rpms
           path: dist/*.rpm
@@ -51,7 +51,7 @@ jobs:
   container:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build server archive and matching Quadlet
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
@@ -74,7 +74,7 @@ jobs:
           done
           docker logs erratalens-ci
           exit 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: erratalens-server
           path: |
@@ -93,7 +93,7 @@ jobs:
       packages: write
     concurrency: publish-main
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: erratalens-server
           path: dist
@@ -124,7 +124,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: erratalens-client-rpms
       - name: Publish tested client RPM and checksum
@@ -146,8 +146,8 @@ jobs:
   collection:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - run: python -m pip install 'ansible-core>=2.18,<2.19' -r server/requirements.txt
@@ -155,7 +155,7 @@ jobs:
         run: |
           source ansible/check.sh
           PYTHONPATH=server python ansible/test_collect.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: erratalens-ansible
           path: dist/rorybricks-erratalens-*.tar.gz
@@ -165,14 +165,14 @@ jobs:
     needs: [tests, rpm, deb, container, collection]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: erratalens-client-rpms
           path: input
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: erratalens-client-debian
           path: dist
@@ -206,14 +206,14 @@ jobs:
     runs-on: ubuntu-latest
     environment: rpm-signing
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: erratalens-client-rpms
           path: input
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: erratalens-client-debian
           path: dist
@@ -227,7 +227,7 @@ jobs:
           mkdir -m 755 site
           printf '%s' "$PRIVATE_KEY" | docker run --rm -i --network none -e SIGNING_FINGERPRINT \
             -v "$PWD/input:/input:ro" -v "$PWD/site:/site" rpm-signer sign
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
@@ -249,5 +249,5 @@ jobs:
         run: |
           sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-      - uses: actions/deploy-pages@v4
+      - uses: actions/deploy-pages@v5
         if: steps.head.outputs.sha == github.sha
