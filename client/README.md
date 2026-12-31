@@ -45,7 +45,7 @@ disable its timer, revoke it on the server, remove any staged registration
 token and then run `sudo erratalens-client --unregister` locally.
 Local unregister alone does not revoke credentials.
 
-To inspect locally with no server, run `sudo erratalens-client --json --repo baseos --repo appstream --repo extras` (replace IDs with the intended scope). Output includes local RPM inventory for review; only structured advisory reports and minimal OS/kernel data are uploaded. An unsupported or unrecognized collection result never implies that the system is clean.
+To inspect locally with no server, run `sudo erratalens-client --json --repo baseos --repo appstream --repo extras` (replace IDs with the intended scope). Output includes local RPM inventory for review; only structured advisory reports and configured host facts are uploaded. An unsupported or unrecognized collection result never implies that the system is clean.
 
 ## DNF adapter (experimental, DNF4 only)
 
@@ -89,3 +89,28 @@ standalone command is missing, the client tries `dnf needs-restarting -r`.
 For a null result, check the plugin with `sudo dnf needs-restarting -r`
 and install `dnf-plugins-core` if needed. Uploads omit unknown hints to
 remain compatible with the v1 API.
+
+## Host inventory
+
+Upgrade the server first. Starting with RPM 0.1.0-5, the agent includes
+logical CPUs, memory, root filesystem usage, virtualization, uptime,
+SELinux, installed RPM count, latest installed kernel-core and last DNF4
+upgrade when available. Edit `/etc/erratalens/client.conf` to change these
+defaults, including on hosts with an existing configuration.
+
+```ini
+[inventory]
+enabled = true
+include_network = false
+```
+
+Set `include_network = true` to report the hostname and up to 32 global-scope
+IPv4 and IPv6 addresses, including private LAN addresses. Set `enabled = false`
+to omit the inventory object entirely. The existing OS, architecture,
+running kernel, reboot hint and advisory fields are independent of this
+setting. Inspect the next report locally with
+`sudo erratalens-client --json | jq .report.inventory`.
+
+Inventory probes are best effort. Missing utilities or unsupported DNF
+history formats leave fields unknown. A kernel difference alone does not
+set the reboot indicator.

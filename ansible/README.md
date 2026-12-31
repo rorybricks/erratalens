@@ -6,7 +6,7 @@ collection from the CI artifact or build from the repository root.
 
 ```bash
 bash ansible/check.sh
-ansible-galaxy collection install dist/rorybricks-erratalens-0.2.0.tar.gz
+ansible-galaxy collection install dist/rorybricks-erratalens-0.3.0.tar.gz
 cp ansible/inventory.example.yml inventory.yml
 ansible-vault create credentials.yml
 ```
@@ -83,3 +83,17 @@ For AWX or AAP mount the same protected directory for every scheduled job.
 Keep the admin password out of recurring jobs. Use a trusted inventory and
 Vault for initial enrollment. If the repository scope changes, revoke the
 old registration, archive its state and enroll again.
+
+## Inventory controls
+
+Upgrade the ErrataLens server before deploying collection 0.3.0 or client
+RPM 0.1.0-5. The client and collector roles share these inventory variables:
+
+```yaml
+erratalens_collect_inventory: true
+erratalens_include_network: false
+```
+
+Set the second variable to true only for hosts where collecting hostnames
+and IP addresses is permitted. Setting the first variable to false omits
+all additional host inventory. See [the report fields](https://github.com/rorybricks/erratalens/blob/main/docs/api.md#optional-host-inventory).

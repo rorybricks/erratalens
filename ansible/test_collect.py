@@ -46,6 +46,9 @@ def exercise(directory):
             for row in reports:
                 payload = json.loads(row["payload"])
                 assert payload["collection_method"] == "ansible"
+                assert "cpu_count" in payload["inventory"]
+                assert "addresses" not in payload["inventory"]
+                assert "hostname" not in payload["inventory"]
                 assert payload["host_id"] == hosts[0]["id"]
                 assert "local_installed_packages" not in payload
         credential, = state.glob("*.json")

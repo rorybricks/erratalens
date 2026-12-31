@@ -6,9 +6,13 @@ from ansible_collections.rorybricks.erratalens.plugins.module_utils import agent
 
 
 def main():
-    module = AnsibleModule(argument_spec=dict(repos=dict(type="list", elements="str", required=True)))
+    module = AnsibleModule(argument_spec=dict(
+        repos=dict(type="list", elements="str", required=True),
+        collect_inventory=dict(type="bool", default=True),
+        include_network=dict(type="bool", default=False),
+    ))
     try:
-        report = agent.build_report("pending", module.params["repos"])
+        report = agent.build_report("pending", **module.params)
     except (ValueError, OSError) as exc:
         module.fail_json(msg="Unable to collect advisories: " + type(exc).__name__)
     report.pop("host_id")

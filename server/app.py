@@ -14,6 +14,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from inventory import describe, validate_inventory
 from fleet import fleet_view, export_report
 import click
 from flask import Flask, abort, g, jsonify, render_template, request, Response, redirect, url_for
@@ -70,7 +71,7 @@ def digest(value):
 def validate(raw, required, current):
     if not isinstance(raw, dict) or type(raw.get("schema_version")) is not int or raw["schema_version"] != 1:
         raise ValueError("Expected schema_version 1")
-    if set(raw)-{"schema_version","host_id","report_id","observed_at","os_id","os_version","arch","running_kernel","reboot_required","collection_method","status","repos","advisories"}:
+    if set(raw)-{"schema_version","host_id","report_id","observed_at","os_id","os_version","arch","running_kernel","reboot_required","collection_method","inventory","status","repos","advisories"}:
         raise ValueError("Unexpected report fields")
     host = identifier(raw.get("host_id"), "host_id")
     report = identifier(raw.get("report_id"), "report_id")
@@ -129,6 +130,8 @@ def validate(raw, required, current):
     advisories = [dict(x,packages=sorted(x["packages"]),cves=sorted(x["cves"])) for x in sorted(normalized.values(),key=lambda x:x["id"])]
     # Preserve the stored fingerprint for retries of legacy reports.
     optional = {k: raw[k] for k in ("reboot_required", "collection_method") if k in raw}
+    if "inventory" in raw:
+        optional["inventory"] = validate_inventory(raw["inventory"])
     return dict(**optional, schema_version=1,host_id=host,report_id=report,observed_at=stamp(observed),os_id=os_id,os_version=os_version,arch=arch,running_kernel=kernel,status=status,declared_status=declared,repos=[{"id":k,"state":v} for k,v in sorted(by_repo.items())],advisories=advisories)
 
 def connect(path):
@@ -190,7 +193,8 @@ def summary(db,host,current,stale_hours):
     current_check = not stale and a["status"] == "complete"
     compliance = ("Pending" if findings else "Compliant") if current_check else "Unknown"
     hint = detail.get("reboot_required") if not stale else None
-    return dict(method=collection_method(detail), team=tags["team"] if tags else "", environment=tags["environment"] if tags else "",
+    return dict(inventory=describe(detail, parse_time(a["observed"]), current) if a else {},
+        method=collection_method(detail), team=tags["team"] if tags else "", environment=tags["environment"] if tags else "",
         compliance=compliance, reboot={True:"Required", False:"No", None:"Unknown"}[hint], id=host["id"],label=host["label"],status=a["status"] if a else "never",
         stale=stale,observed=a["observed"] if a else None,received=a["received"] if a else None,
         good_at=good["observed"] if good else None,good_received=good["received"] if good else None,
@@ -271,14 +275,21 @@ def create_app(config=None):
         if not host: abort(404)
         item=summary(db(),host,app.config["NOW"](),app.config["STALE_HOURS"])
         rows = db().execute(
-            "SELECT observed, received, status, json_extract(payload, '$.collection_method') AS collection_method "
-            "FROM reports WHERE host_id=? ORDER BY observed DESC LIMIT 20", (host_id,))
+            """SELECT observed, received, status,
+                      json_extract(payload, '$.collection_method') AS collection_method,
+                      json_extract(payload, '$.reboot_required') AS reboot,
+                      CASE WHEN status='complete' THEN json_array_length(payload, '$.advisories') END AS pending
+               FROM reports WHERE host_id=? ORDER BY observed DESC LIMIT 20""", (host_id,))
         history = []
         for row in rows:
             attempt = dict(row)
             attempt["method"] = collection_method(attempt)
             history.append(attempt)
-        return render_template("host.html", h=item, token=tag_token(host_id), history=history, demo=app.config["DEMO"])
+        packages = {}
+        for advisory in item["findings"]:
+            for name in advisory["packages"]:
+                packages.setdefault(name, []).append(advisory["id"])
+        return render_template("host.html", h=item, packages=packages, token=tag_token(host_id), history=history, demo=app.config["DEMO"])
     @app.post("/api/v1/register")
     def register_api():
         # One-time, expiring credential is issued by an administrator.
@@ -421,7 +432,7 @@ def create_app(config=None):
         current=app.config["NOW"]()
         specs=[("demo-web","Web VM","complete",0,True),("demo-db","Database VM","partial",0,True),
                ("demo-worker","Worker VM","complete",2,True),("demo-lab","Lab VM","complete",0,False)]
-        for hid,label,status,days,pending in specs:
+        for number, (hid,label,status,days,pending) in enumerate(specs, start=10):
             with db():
                 db().execute("INSERT OR IGNORE INTO hosts VALUES (?,?,?,?,?)",(hid,label,json.dumps(["baseos","appstream"]),None,stamp(current)))
             if latest(db(),hid): continue
@@ -434,6 +445,13 @@ def create_app(config=None):
                      "Staging" if hid == "demo-lab" else "Production"))
             raw["collection_method"] = "ansible" if hid in ("demo-db", "demo-lab") else "agent"
             raw["reboot_required"] = hid == "demo-web"
+            raw["running_kernel"] = "6.12.0-55.el10.x86_64"
+            raw["inventory"] = dict(
+                hostname=hid+".example.org", addresses=["192.0.2."+str(number)],
+                cpu_count=8, memory_bytes=16*2**30, root_disk=dict(used=48*2**30, total=100*2**30),
+                virtualization="kvm", uptime_seconds=3636000, selinux="Enforcing", package_count=1246,
+                latest_kernel="6.12.0-60.el10.x86_64" if raw["reboot_required"] else raw["running_kernel"],
+                last_upgrade=int((t-timedelta(days=12)).timestamp()), collector_version="0.1.0")
             if pending:
                 for index, severity in enumerate(SEVERITIES[:4]):
                     if index < {"demo-web":4, "demo-db":3, "demo-worker":2}[hid]:

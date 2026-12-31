@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -41,6 +42,42 @@ def runner(output="",stderr="",updateinfo=True,checksum_ok=True):
     return invoke
 
 class CollectorTests(unittest.TestCase):
+    def test_optional_inventory_and_privacy(self):
+        def probe(args):
+            if args[0] == "ip":
+                interfaces = [{"address": "00:00:00:00:00:00", "addr_info": [
+                    {"scope": "global", "local": "192.0.2.1"},
+                    {"scope": "link", "local": "fe80::1"}]}]
+                return subprocess.CompletedProcess(args, 0, stdout=json.dumps(interfaces))
+            raise FileNotFoundError()
+
+        with patch.object(agent, "command", side_effect=probe), patch.object(agent.platform, "node", return_value="web.test"):
+            private = agent.inventory()
+            self.assertNotIn("hostname", private)
+            self.assertNotIn("addresses", private)
+            self.assertNotIn("latest_kernel", private)
+            public = agent.inventory(include_network=True)
+            self.assertEqual(public["addresses"], ["192.0.2.1"])
+            self.assertEqual(public["hostname"], "web.test")
+            self.assertNotIn("00:00:00:00:00:00", json.dumps(public))
+            report = agent.build_report("lab", ["baseos"], lambda _: ("fresh", []),
+                                        collect_inventory=False, include_network=True)
+            self.assertNotIn("inventory", report)
+
+    def test_upgrade_ignores_failed_transactions_and_plain_installs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory)/"history.sqlite")
+            with sqlite3.connect(path) as db:
+                db.executescript("""
+                    CREATE TABLE trans(id, dt_end, state);
+                    CREATE TABLE trans_item(trans_id, item_id, action, state);
+                    CREATE TABLE rpm(item_id);
+                    INSERT INTO rpm VALUES(1);
+                    INSERT INTO trans VALUES(1,100,1),(2,200,1),(3,300,2),(4,400,1);
+                    INSERT INTO trans_item VALUES(1,1,6,1),(2,1,1,1),(3,1,6,1),(4,1,6,2);
+                """)
+            self.assertEqual(agent.last_upgrade(path), 100)
+
     def test_reboot_hint(self):
         with patch.object(agent, "command") as run:
             run.return_value.stdout = "Reboot should not be necessary."
@@ -154,7 +191,7 @@ class IntegrationTests(unittest.TestCase):
         path = self.provision(token)
         build = agent.build_report
 
-        def collect(host, repos, checker):
+        def collect(host, repos, checker, **options):
             self.assertEqual(host, hid)
             self.assertEqual(repos, ["appstream", "baseos"])
             return build(host, repos, lambda repo: ("fresh", []))

@@ -86,3 +86,37 @@ Omitted values identify existing agent reports. Hosts with no reports
 show Unknown. The fleet table, filter and exports use the latest attempt,
 even when advisories come from an older complete check. The method is
 reported by the sender and is never used for authorization.
+
+## Optional host inventory
+
+A report can include an `inventory` object. All keys are optional. Omit
+unavailable facts. The server rejects unknown fields. For example:
+
+```json
+{
+  "inventory": {
+    "collector_version": "0.1.0",
+    "cpu_count": 8,
+    "memory_bytes": 17179869184,
+    "root_disk": {"used": 51539607552, "total": 107374182400},
+    "uptime_seconds": 3636000,
+    "virtualization": "kvm",
+    "selinux": "Enforcing",
+    "latest_kernel": "6.12.0-60.el10.x86_64",
+    "package_count": 1246,
+    "last_upgrade": 1767000000,
+    "hostname": "web.example.org",
+    "addresses": ["192.0.2.10"]
+  }
+}
+```
+
+`last_upgrade` is a Unix timestamp in seconds for the latest successful
+DNF4 RPM upgrade. Patch age and estimated boot time use the observation
+timestamp. Failed and partial reports may still carry inventory. The UI
+uses the latest attempt for these facts and the latest complete snapshot
+for advisories. Omitting inventory hides earlier values from the current
+view. It does not erase historical reports.
+
+Hostname and IP addresses require explicit opt-in. The collector does not
+upload hardware serials, MAC addresses, machine IDs or the full RPM list.

@@ -1,17 +1,121 @@
-{% extends "base.html" %}{% block title %}{{ h.label }} · ErrataLens{% endblock %}{% block content %}
+{% extends "base.html" %}
+{% block title %}{{ h.label }} · ErrataLens{% endblock %}
+{% block content %}
+{% set inv = h.inventory %}
+{% macro field(label, value) %}
+<div><dt>{{ label }}</dt><dd>{{ value if value is defined and value != '' else 'Unknown' }}</dd></div>
+{% endmacro %}
 <a class="back" href="{{ url_for('dashboard') }}">← Fleet overview</a>
-<p class="eyebrow">HOST DETAIL</p><h1>{{ h.label }}</h1><p>{{ h.os }} · {{ h.arch }} · Collection method: {{ h.method }}</p><p>Running kernel: <code>{{ h.running_kernel }}</code> · Reboot: {{ h.reboot }} · Compliance: {{ h.compliance }}</p>
+<div class="row host-title">
+  <div>
+    <h1>{{ h.label }}</h1>
+    <p>{{ h.os }} · {{ h.arch }} · {{ h.method }}{% if inv.collector_version %} {{ inv.collector_version }}{% endif %}
+    {% if h.team %} · {{ h.team }}{% endif %}{% if h.environment %} · {{ h.environment }}{% endif %}</p>
+  </div>
+  <div class="report-date">
+    <span class="badge {{ 'good' if h.status=='complete' and not h.stale else 'warn' }}">{{ {'complete':'Complete','partial':'Coverage incomplete','failed':'Check failed','never':'No report'}[h.status] }}{% if h.stale and h.observed %} · Stale{% endif %}</span>
+    <small>Observed {{ h.observed[:16]|replace('T',' ') ~ ' UTC' if h.observed else '—' }}</small>
+  </div>
+</div>
+{% if h.status != 'complete' or h.stale %}
+<div class="alert">Current assessment is incomplete or stale. Advisory counts use the last complete check when available.</div>
+{% endif %}
+<div class="metrics host-metrics">
+  {% for level in ['Critical','Important'] %}
+  <div><small>{{ level }} advisories</small><strong class="{{ 'urgent' if h.counts[level] else '' }}">{{ h.counts[level] if h.good_at else '—' }}</strong><span>Last complete check</span></div>
+  {% endfor %}
+  <div><small>Patch age</small><strong>{{ inv.patch_age ~ (' day' if inv.patch_age == 1 else ' days') if inv.patch_age is defined else 'Unknown' }}</strong><span>At check · DNF upgrades</span></div>
+  <div><small>Reboot required</small><strong class="{{ 'urgent' if h.reboot == 'Required' else '' }}">{{ 'Yes' if h.reboot == 'Required' else h.reboot }}</strong><span>Latest reboot check</span></div>
+</div>
+<div class="host-tabs">
+{% for tab in ['Overview','Advisories','Packages','Repositories','History'] %}
+<input class="tab-control" type="radio" name="view" autocomplete="off" id="view-{{ tab }}" {% if loop.first %}checked{% endif %}>
+<label for="view-{{ tab }}">{{ tab }}</label>
+{% endfor %}
+<div class="tab-content overview-tab">
+  <div class="facts-grid">
+    <section class="card">
+      <h2>System information</h2>
+      <dl class="facts">
+      {{ field('Hostname', inv.hostname|default('Not reported')) }}
+      {{ field('IP addresses', inv.addresses|join(', ') if inv.addresses else 'Not reported') }}
+      {{ field('Logical CPUs', inv.cpu_count) }}
+      {{ field('Memory', ('%.1f GiB'|format(inv.memory_bytes/1073741824)) if inv.memory_bytes else 'Unknown') }}
+      {{ field('Virtualization', 'None detected' if inv.virtualization == 'none' else inv.virtualization) }}
+      {{ field('Uptime at check', inv.uptime) }}
+      {{ field('Est. boot (UTC)', inv.boot) }}
+      <div><dt>Root filesystem</dt><dd>
+        {% if inv.root_disk %}
+        {{ '%.1f / %.1f GiB used'|format(inv.root_disk.used/1073741824, inv.root_disk.total/1073741824) }}
+        <progress aria-label="Root filesystem used" value="{{ inv.root_disk.used }}" max="{{ inv.root_disk.total }}"></progress>
+        {% else %}Unknown{% endif %}
+      </dd></div>
+      </dl>
+    </section>
+    <section class="card">
+      <h2>Security and maintenance</h2>
+      <dl class="facts">
+      {{ field('Patch compliance', h.compliance) }}
+      {{ field('SELinux', inv.selinux) }}
+      {{ field('Last DNF upgrade (UTC)', inv.upgrade_date) }}
+      {{ field('Running kernel', h.running_kernel) }}
+      {{ field('Latest installed kernel', inv.latest_kernel) }}
+      {{ field('Kernel comparison', ('Matches' if h.running_kernel == inv.latest_kernel else 'Different') if inv.latest_kernel and h.running_kernel != 'unknown' else 'Unknown') }}
+      {{ field('Installed RPMs', inv.package_count) }}
+      <div><dt>OS lifecycle</dt><dd>
+        {% set life = inv.lifecycle %}
+        {% if life %}
+          <span class="badge {{ 'danger' if life.days < 0 else 'warn' if life.days <= 180 else 'good' }}">{{ life.status }}</span>
+          <small><a href="{{ life.url }}">{{ life.name }} standard support</a> {{ 'ended' if life.days < 0 else 'ends' }} {{ life.end }}</small>
+        {% else %}Unknown{% endif %}
+      </dd></div>
+      </dl>
+    </section>
+  </div>
+  <details class="panel"><summary>Edit group and environment</summary>
 <form class="filters tags" method="post" action="{{ url_for('save_tags',host_id=h.id) }}">
   <input type="hidden" name="token" value="{{ token }}">
   <label>Group <input name="team" value="{{ h.team }}" maxlength="48"></label>
   <label>Environment <input name="environment" value="{{ h.environment }}" maxlength="48"></label>
   <button>Save tags</button>
 </form>
-<div class="metrics"><div><small>Last attempt</small><strong class="status">{{ {'complete':'Complete','partial':'Coverage incomplete','failed':'Check failed','never':'No report'}[h.status] }}</strong><span>{{ h.observed or 'Never' }}</span></div><div><small>Freshness</small><strong class="status">{{ 'Stale / missing' if h.stale else 'Recent' }}</strong><span>Received: {{ h.received or 'Never' }}</span></div><div><small>Last complete snapshot</small><strong class="status">{{ h.findings|length if h.good_at else 'Unknown' }}</strong><span>{{ h.good_at or 'Never' }}</span></div></div>
-{% if h.status != 'complete' or h.stale %}<div class="alert">Current assessment is incomplete or stale. Findings below are retained from the last complete snapshot, if one exists.</div>{% endif %}
-<section class="panel"><div class="panel-title"><h2>Repository coverage · last attempt</h2><p>Fresh means the collector reported fresh metadata. No metadata is not evidence that a repository is secure.</p></div><div class="scroll"><table><thead><tr><th>Repository</th><th>Coverage</th></tr></thead><tbody>{% for r,state in h.coverage.items() %}<tr><td>{{ r }}</td><td><span class="badge {{ 'good' if state=='fresh' else 'warn' }}">{{ state|replace('_',' ') }}</span></td></tr>{% endfor %}</tbody></table></div></section>
+  </details>
+</div>
+<div class="tab-content advisory-tab">
+<p class="snapshot">Last complete check · {{ h.good_at[:16]|replace('T',' ') ~ ' UTC' if h.good_at else 'Never' }}</p>
 <section class="panel"><div class="panel-title"><h2>Pending advisories · last complete snapshot</h2></div>
 {% if not h.good_at %}<div class="empty">No complete snapshot. Pending advisory status is unknown.</div>{% elif not h.findings %}<div class="empty">No pending security advisories in checked repositories.</div>{% else %}<div class="scroll"><table><thead><tr><th>Advisory</th><th>Vendor severity</th><th>Packages reported</th><th>CVEs</th></tr></thead><tbody>{% for a in h.findings %}<tr><td>{{ a.id }}</td><td><span class="badge {{ 'danger' if a.severity=='Critical' else 'warn' if a.severity=='Important' else 'muted' }}">{{ a.severity }}</span></td><td>{% for p in a.packages %}<code>{{ p }}</code><br>{% endfor %}</td><td>{% for c in a.cves %}{{ c }}<br>{% endfor %}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
 {% if h.added or h.resolved %}<div class="change"><strong>Changes since previous complete snapshot</strong><p>Newly reported: {{ h.added|join(', ') or 'None' }}</p><p>No longer reported: {{ h.resolved|join(', ') or 'None' }} (not proof of remediation)</p></div>{% endif %}</section>
-<section class="panel"><div class="panel-title"><h2>Recent report attempts</h2></div><div class="scroll"><table><thead><tr><th>Observed</th><th>Received</th><th>Collection method</th><th>Result</th></tr></thead><tbody>{% for item in history %}<tr><td>{{ item.observed[:16]|replace('T',' ') }}</td><td>{{ item.received[:16]|replace('T',' ') }}</td><td>{{ item.method }}</td><td>{{ item.status }}</td></tr>{% else %}<tr><td colspan="4">No reports.</td></tr>{% endfor %}</tbody></table></div></section>
+</div>
+<div class="tab-content packages-tab">
+<section class="panel">
+  <div class="panel-title"><h2>Packages in pending advisories</h2><p>{{ inv.package_count|default('Unknown') }} installed RPMs at the latest check. The table lists packages reported with pending advisories at the last complete check.</p></div>
+  {% if packages %}
+  <div class="scroll"><table><thead><tr><th>Package</th><th>Advisories</th></tr></thead><tbody>
+  {% for name, ids in packages|dictsort %}<tr><td><code>{{ name }}</code></td><td>{{ ids|join(', ') }}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<div class="empty">{{ 'No packages reported in pending advisories.' if h.good_at else 'No complete check available.' }}</div>{% endif %}
+</section>
+</div>
+<div class="tab-content repos-tab">
+<section class="panel"><div class="panel-title"><h2>Repository coverage · last attempt</h2><p>Fresh means the collector reported fresh metadata. No metadata is not evidence that a repository is secure.</p></div><div class="scroll"><table><thead><tr><th>Repository</th><th>Coverage</th></tr></thead><tbody>{% for r,state in h.coverage.items() %}<tr><td>{{ r }}</td><td><span class="badge {{ 'good' if state=='fresh' else 'warn' }}">{{ state|replace('_',' ') }}</span></td></tr>{% endfor %}</tbody></table></div></section>
+</div>
+<div class="tab-content history-tab">
+<section class="panel">
+  <div class="panel-title"><h2>Recent report attempts</h2><p>Pending counts appear only for complete checks. Reboot hints reflect the time of each check.</p></div>
+  <div class="scroll"><table>
+    <thead><tr><th>Observed (UTC)</th><th>Received (UTC)</th><th>Collection method</th><th>Result</th><th>Pending</th><th>Reboot required</th></tr></thead>
+    <tbody>{% for item in history %}
+      <tr>
+        <td>{{ item.observed[:16]|replace('T',' ') }}</td><td>{{ item.received[:16]|replace('T',' ') }}</td>
+        <td>{{ item.method }}</td><td>{{ item.status }}</td>
+        <td>{{ item.pending if item.pending is not none else 'Unknown' }}</td>
+        <td>{{ {1:'Yes', 0:'No'}.get(item.reboot, 'Unknown') }}</td>
+      </tr>
+    {% else %}<tr><td colspan="6">No reports.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+
+</div>
+</div>
 {% endblock %}

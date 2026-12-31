@@ -1,6 +1,6 @@
 namespace: rorybricks
 name: erratalens
-version: 0.2.0
+version: 0.3.0
 readme: README.md
 authors: [ErrataLens contributors]
 description: Deploy the ErrataLens server and enroll EL9 clients or collect agentless reports.
