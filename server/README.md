@@ -111,3 +111,7 @@ Debian hosts use the [Debian LTS end dates](https://www.debian.org/releases/)
 for 12 and 13. LTS applies to selected architectures and packages only.
 Enroll these hosts with the single repository ID `debian-security` and
 keep the Debian security archive enabled on the host.
+
+Ubuntu 22.04, 24.04 and 26.04 LTS use `ubuntu-security`. The host view shows
+[standard support](https://ubuntu.com/about/release-cycle) dates from Ubuntu's
+`distro-info-data` package. Ubuntu Pro and ESM are outside this scope.

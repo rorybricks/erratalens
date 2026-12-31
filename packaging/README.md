@@ -1,4 +1,4 @@
-# Signed EL9 and Debian repositories
+# Signed EL9, Debian and Ubuntu repositories
 
 ## One-time setup
 
@@ -61,10 +61,12 @@ Both the [Pages homepage](https://rorybricks.github.io/erratalens/) and
 current signed package, public key, and metadata. The signing job generates
 both pages from the files in the same deployment.
 
-## Debian
+<a id="debian"></a>
+
+## Debian and Ubuntu LTS
 
 The same Pages deployment publishes a flat APT repository for Debian 12
-and 13. APT verifies the signed InRelease file, package index and package
+and 13 and Ubuntu 22.04, 24.04 and 26.04 LTS. APT verifies the signed InRelease file, package index and package
 hashes. The signing environment and fingerprint are shared with EL9.
 Install `curl`, `gpg` and `ca-certificates` first. Use the fingerprint
 provided separately by the administrator to replace the placeholder.
@@ -86,6 +88,7 @@ provided separately by the administrator to replace the placeholder.
 )
 ```
 
-The ErrataLens archive distributes the client. Keep the official Debian
-security repository enabled separately. See [Debian collection](../client/README.md#debian)
+The ErrataLens archive distributes the client. Keep the official Debian or Ubuntu
+security repository enabled separately. Enroll with `ubuntu-security` on Ubuntu or `debian-security` on Debian.
+See [APT collection](../client/README.md#debian-and-ubuntu-lts)
 and [automatic enrollment](../client/README.md#automatic-enrollment).

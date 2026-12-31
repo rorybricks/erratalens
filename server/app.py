@@ -198,7 +198,7 @@ def summary(db,host,current,stale_hours):
         compliance=compliance, reboot={True:"Required", False:"No", None:"Unknown"}[hint], id=host["id"],label=host["label"],status=a["status"] if a else "never",
         stale=stale,observed=a["observed"] if a else None,received=a["received"] if a else None,
         good_at=good["observed"] if good else None,good_received=good["received"] if good else None,
-        debian=detail.get("os_id") == "debian", os=detail.get("os_id","unknown")+" "+detail.get("os_version",""),arch=detail.get("arch","unknown"),
+        apt_based=detail.get("os_id") in ("debian", "ubuntu"), os=detail.get("os_id","unknown")+" "+detail.get("os_version",""),arch=detail.get("arch","unknown"),
         running_kernel=detail.get("running_kernel","unknown"),coverage=coverage,findings=findings,
         counts={s:sum(1 for x in findings if x["severity"]==s) for s in SEVERITIES},
         added=sorted(current_ids-prior_ids) if len(goods)>1 else [],resolved=sorted(prior_ids-current_ids) if len(goods)>1 else [])

@@ -122,7 +122,8 @@ Hostname and IP addresses require explicit opt-in. The collector does not
 upload hardware serials, MAC addresses, machine IDs or the full RPM list.
 
 Debian 12 and 13 use `repos: ["debian-security"]` for enrollment.
-The report groups security archive updates under `DEB:` source-package
+Ubuntu 22.04, 24.04 and 26.04 LTS use `repos: ["ubuntu-security"]`.
+The report groups security archive updates under `DEB:` (Debian) or `UBUNTU:` (Ubuntu) source-package
 identifiers. The package list contains `name:architecture=version` entries
 for available versions. APT does not supply a severity or CVE mapping, so
 these findings use `Unknown` and an empty CVE list.

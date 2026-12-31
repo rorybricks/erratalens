@@ -1,12 +1,12 @@
 # ErrataLens deployment
 
 Use an Ansible Core 2.18 controller with SSH and sudo access to a Podman 5 server
-(EL9 or Debian 13) and EL9 or Debian 12/13 clients. Install the
+(EL9 or Debian 13) and EL9, Debian 12/13 or Ubuntu 22.04/24.04/26.04 LTS clients. Install the
 collection from the CI artifact or build from the repository root.
 
 ```bash
 bash ansible/check.sh
-ansible-galaxy collection install dist/rorybricks-erratalens-0.4.0.tar.gz
+ansible-galaxy collection install dist/rorybricks-erratalens-0.5.0.tar.gz
 cp ansible/inventory.example.yml inventory.yml
 ansible-vault create credentials.yml
 ```
@@ -16,7 +16,7 @@ at least 16 printable ASCII characters without spaces. Keep vault and real
 inventory files outside Git. Set the inventory hostnames, HTTPS endpoint,
 and the signing fingerprint provided by the repository administrator.
 Set `erratalens_repos` to the actual enabled repository IDs on each client.
-Debian defaults to `debian-security`. AlmaLinux defaults to BaseOS, AppStream and Extras. The RHEL example
+Ubuntu defaults to `ubuntu-security`. Debian defaults to `debian-security`. AlmaLinux defaults to BaseOS, AppStream and Extras. The RHEL example
 assumes x86_64 and an active subscription.
 
 ```bash
@@ -58,7 +58,7 @@ skips that step.
 Add SSH targets to `erratalens_agentless` in your inventory. Use a stable
 inventory name for each host and configure `erratalens_repos` as for the
 client role. Keep these hosts separate from `erratalens_clients` to avoid
-duplicate registrations. Targets need Python and sudo privileges. EL targets need DNF4 and repository access. Debian 12/13 targets need current APT security indexes and dpkg. Schedule `apt update` separately. Only the controller needs HTTPS access to ErrataLens.
+duplicate registrations. Targets need Python and sudo privileges. EL targets need DNF4 and repository access. Debian and Ubuntu targets need current APT security indexes and dpkg. Schedule `apt update` separately. Only the controller needs HTTPS access to ErrataLens.
 
 ```bash
 # Enroll new hosts and submit their first reports

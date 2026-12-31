@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+from email.utils import formatdate
 import hashlib
 import importlib.util
 import shutil
@@ -27,12 +28,15 @@ class DebianTests(unittest.TestCase):
         self.write_release()
         self.original = agent.command
 
-    def write_release(self, until="Thu, 01 Jan 2099 00:00:00 UTC"):
+    def write_release(self, until="Thu, 01 Jan 2099 00:00:00 UTC", issued="Wed, 01 Jan 2025 00:00:00 UTC"):
         data = self.packages.encode()
+        headers = [f"{k}: {self.target[k]}" for k in ("Origin", "Codename", "Label", "Suite") if k in self.target]
+        headers.append(f"Date: {issued}")
+        if until:
+            headers.append(f"Valid-Until: {until}")
         self.release.write_text(
-            "-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA256\n\n"
-            "Codename: bookworm-security\nLabel: Debian-Security\nDate: Wed, 01 Jan 2025 00:00:00 UTC\n"
-            f"Valid-Until: {until}\nSHA256:\n {hashlib.sha256(data).hexdigest()} {len(data)} main/binary-amd64/Packages\n")
+            "-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA256\n\n" + "\n".join(headers) +
+            f"\nSHA256:\n {hashlib.sha256(data).hexdigest()} {len(data)} main/binary-amd64/Packages\n")
 
     def run_command(self, args):
         if "--compare-versions" in args:
@@ -45,8 +49,8 @@ class DebianTests(unittest.TestCase):
         }[args[0]]
         return subprocess.CompletedProcess(args, 0, stdout=result, stderr="")
 
-    def report(self):
-        info = {"ID": "debian", "VERSION_ID": "12"}
+    def report(self, distro="debian", version="12"):
+        info = {"ID": distro, "VERSION_ID": version}
         with patch.object(agent, "os_info", return_value=info), patch.object(agent, "command", side_effect=self.run_command):
             return agent.build_report("test", agent.default_repos(info, "amd64"), collect_inventory=False)
 
@@ -77,6 +81,25 @@ class DebianTests(unittest.TestCase):
     def test_debian_inventory_avoids_rpm(self):
         with patch.object(agent, "command", side_effect=FileNotFoundError), \
                 patch.object(agent, "debian_packages", return_value=[dict(name="linux-image-6.1-amd64",version="1")]):
-            inv = agent.inventory(debian=True)
+            inv = agent.inventory(apt_based=True)
         self.assertEqual(inv["latest_kernel"], "6.1-amd64")
         self.assertEqual(inv["package_count"], 1)
+
+    @unittest.skipUnless(shutil.which("dpkg"), "requires dpkg version comparison")
+    def test_ubuntu_security_pocket(self):
+        for version, codename in (("22.04", "jammy"), ("24.04", "noble"), ("26.04", "resolute")):
+            with self.subTest(version=version):
+                suite = codename + "-security"
+                self.release = self.release.with_name(f"mirror_dists_{suite}_InRelease")
+                self.target.update(Origin="Ubuntu", Label="Ubuntu", Codename=codename, Suite=suite,
+                                   Filename=str(self.release).replace("InRelease", "main_binary-amd64_Packages.lz4"))
+                self.write_release(None, formatdate(usegmt=True))
+                report = self.report("ubuntu", version)
+                self.assertEqual(report["repos"], [{"id": "ubuntu-security", "state": "fresh"}])
+                self.assertEqual(report["advisories"][0]["id"], "UBUNTU:libsample__")
+                with patch.dict(self.target, Suite=codename + "-updates"):
+                    self.assertEqual(self.report("ubuntu", version)["status"], "failed")
+                self.release.write_text(self.release.read_text().replace(suite, codename + "-updates"))
+                self.assertEqual(self.report("ubuntu", version)["status"], "failed")
+                self.write_release(None)
+                self.assertEqual(self.report("ubuntu", version)["repos"][0]["state"], "stale")

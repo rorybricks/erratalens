@@ -15,12 +15,13 @@ ErrataLens reports **pending vendor security advisories in checked repositories*
 | API contract | [docs/api.md](docs/api.md) |
 | Regression and synthetic integration tests | [tests/](tests/) |
 
-## Debian 12 and 13
+## Debian 12 and 13 and Ubuntu 22.04, 24.04 and 26.04 LTS
 
-Install the client through the [signed APT repository](packaging/README.md#debian)
+Install the client through the [signed APT repository](packaging/README.md#debian-and-ubuntu-lts)
 or use the [agentless Ansible role](ansible/README.md#agentless-collection).
-Use the enrollment scope `debian-security`. The [Debian checks](client/README.md#debian)
-use local Debian security indexes. They report package updates grouped by
+Enroll with `ubuntu-security` on Ubuntu or `debian-security` on Debian.
+The [APT checks](client/README.md#debian-and-ubuntu-lts)
+use local APT security indexes. They report package updates grouped by
 source with unknown severity and no CVE mapping.
 
 ## Automatic agent enrollment
@@ -60,7 +61,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.
 
 Run `make` from the repository root with GNU Make, Docker BuildKit and dpkg-deb.
 The individual targets are `make deb`, `make rpm`, `make container` and `make quadlet`.
-GitHub Actions also provides the Debian client package, unsigned AlmaLinux 9 RPM and a
+GitHub Actions also provides the Debian and Ubuntu client package, unsigned AlmaLinux 9 RPM and a
 server bundle with the matching image archive and rootless Podman unit.
 Extract the artifacts into `dist/` to use these commands.
 

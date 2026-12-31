@@ -9,7 +9,7 @@
 
 - name: Install Podman and support for switching users
   ansible.builtin.package:
-    name: "{{ ['podman', 'acl', 'uidmap', 'dbus-user-session'] if ansible_facts.distribution == 'Debian' else ['podman', 'acl'] }}"
+    name: "{{ ['podman', 'acl', 'uidmap', 'dbus-user-session'] if ansible_facts.os_family == 'Debian' else ['podman', 'acl'] }}"
     state: present
 
 - name: Create the rootless service account

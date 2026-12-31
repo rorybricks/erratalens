@@ -197,6 +197,21 @@ class AppTests(unittest.TestCase):
         self.assertNotIn(b"RPM", html)
         self.assertNotIn(b"DNF", html)
 
+    def test_ubuntu_security_scope_and_host_view(self):
+        with connect(self.path) as db:
+            db.execute("UPDATE hosts SET repos=? WHERE id='lab'", (json.dumps(["ubuntu-security"]),))
+        report = dict(self.raw, os_id="ubuntu", os_version="24.04",
+                      repos=[{"id": "ubuntu-security", "state": "fresh"}],
+                      advisories=[dict(id="UBUNTU:sample", severity="Unknown",
+                                       packages=["sample:amd64=1:1.0-1"], cves=[])])
+        self.assertEqual(self.send(report).status_code, 201)
+        self.assertEqual(self.state()["compliance"], "Pending")
+        html = self.client.get("/hosts/lab", headers=self.admin).data
+        for value in (b"Ubuntu 24.04 standard support", b"2029-05-31", b"dpkg", b"UBUNTU:sample"):
+            self.assertIn(value, html)
+        self.assertNotIn(b"RPM", html)
+        self.assertNotIn(b"DNF", html)
+
     def test_collection_methods_and_history(self):
         self.assertEqual(self.state()["method"], "Unknown")
         self.assertEqual(self.send(dict(self.raw, collection_method="invalid")).status_code, 400)

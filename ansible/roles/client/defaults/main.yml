@@ -1,6 +1,6 @@
 ---
-erratalens_repo_url: "https://rorybricks.github.io/erratalens/{{ 'apt' if ansible_facts.distribution == 'Debian' else 'el9' }}"
-erratalens_repos: "{{ ['debian-security'] if ansible_facts.distribution == 'Debian' else ['baseos', 'appstream', 'extras'] }}"
+erratalens_repo_url: "https://rorybricks.github.io/erratalens/{{ 'apt' if ansible_facts.distribution in ['Debian', 'Ubuntu'] else 'el9' }}"
+erratalens_repos: "{{ [ansible_facts.distribution | lower ~ '-security'] if ansible_facts.distribution in ['Debian', 'Ubuntu'] else ['baseos', 'appstream', 'extras'] }}"
 erratalens_package_state: present
 erratalens_collect_inventory: true
 erratalens_include_network: false

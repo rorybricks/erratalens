@@ -182,11 +182,11 @@ jobs:
         run: |
           mkdir -m 755 site
           docker run --rm --network none -v "$PWD/input:/input:ro" -v "$PWD/site:/site" rpm-signer test
-      - name: Install from the signed APT repository and check Debian security coverage
+      - name: Install from the signed APT repository and check Debian and Ubuntu security coverage
         run: |
-          for version in 12 13; do
+          for image in debian:12-slim debian:13-slim ubuntu:22.04 ubuntu:24.04 ubuntu:26.04; do
             docker run --rm -v "$PWD/site:/site:ro" -v "$PWD/packaging:/checks:ro" \
-              "debian:$version-slim" bash /checks/test-apt.sh
+              "$image" bash /checks/test-apt.sh
           done
 
   sign-repository:
