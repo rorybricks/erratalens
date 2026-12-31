@@ -8,6 +8,10 @@ The [local demo](#quick-local-demo) shows four fictional hosts. The fleet overvi
 
 [![Fleet overview showing one compliant host, one with pending updates and two with unknown compliance](docs/screenshots/fleet.png)](docs/screenshots/fleet.png)
 
+Open **Advisories** to [search across the fleet](server/README.md#advisory-explorer) by CVE, advisory ID or package. Expand a match to see which hosts reported it, then export the filtered results as CSV.
+
+[![Advisory explorer showing three hosts with the same critical advisory and two checks to revisit](docs/screenshots/explorer.png)](docs/screenshots/explorer.png)
+
 Select a host to inspect its inventory and pending advisories. Click either screenshot to view it at full size.
 
 | Host overview | Pending advisories |

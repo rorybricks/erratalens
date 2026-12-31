@@ -1,13 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 # Original starter portions: MIT; see LICENSES/MIT-starter.txt.
 import copy
+import csv
+import io
 import re
 import json
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from app import create_app, connect, digest, stamp, summary
+from app import create_app, initialize, connect, digest, stamp, summary
 
 class AppTests(unittest.TestCase):
     def setUp(self):
@@ -36,6 +38,69 @@ class AppTests(unittest.TestCase):
         report.update(report_id="r"+str(self.clock.hour)+str(self.clock.minute),observed_at=stamp(self.clock))
         report.update(kw)
         return report
+    def advisory_rows(self, **filters):
+        response = self.client.get("/advisories.csv", headers=self.admin, query_string=filters)
+        self.assertEqual(response.status_code, 200)
+        return list(csv.DictReader(io.StringIO(response.get_data(as_text=True))))
+
+    def test_explorer_auth_filters_and_links(self):
+        for endpoint in ("/advisories", "/advisories.csv"):
+            self.assertEqual(self.client.get(endpoint).status_code, 401)
+        self.assertEqual(self.advisory_rows(), [])
+        self.raw["advisories"][0].update(id="ALSA-2026:1234", packages=["=SUM(A1)", "test-package"])
+        self.assertEqual(self.send().status_code, 201)
+        rows = self.advisory_rows(q="TeSt-paCK", severity="Important", os="almalinux 10")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["Vendor URL"], "https://errata.almalinux.org/10/ALSA-2026-1234.html")
+        self.assertTrue(rows[0]["Packages"].startswith("'="))
+        self.assertEqual(self.advisory_rows(q="alsa-2026"), rows)
+        self.assertEqual(len(self.advisory_rows(q="cve-2099-0001")), 2)
+        self.assertEqual(self.advisory_rows(severity="Critical"), [])
+        self.assertEqual(self.advisory_rows(os="ubuntu 24.04"), [])
+        html = self.client.get("/advisories?q=test-package", headers=self.admin).get_data(as_text=True)
+        for link in (rows[0]["Vendor URL"], "/hosts/lab", "/advisories.csv?q=test-package"):
+            self.assertIn(link, html)
+        self.assertNotIn("ALSA:DEMO-1", html)
+
+    def test_explorer_backfill_and_incomplete_checks(self):
+        self.send(self.next(status="partial"))
+        self.assertEqual(self.advisory_rows(), [])
+        first = self.next()
+        self.send(first)
+        self.send(self.next(advisories=[]))
+        self.assertEqual(self.advisory_rows(), [])
+        last = self.next()
+        self.send(last)
+        self.send(self.next(status="failed", advisories=[], repos=[], os_id="ubuntu"))
+        with connect(self.path) as db:
+            db.execute("DROP TABLE first_seen")
+        initialize(self.path)
+        initialize(self.path)
+        row, = self.advisory_rows()
+        self.assertEqual(row["First seen UTC"], first["observed_at"])
+        self.assertEqual(row["Last seen UTC"], last["observed_at"])
+        self.assertEqual(row["OS"], "almalinux 10")
+        self.assertEqual(row["Reporting"], "Failed")
+        self.clock += timedelta(days=2)
+        self.assertEqual(self.advisory_rows()[0]["Reporting"], "Stale")
+
+    def test_explorer_groups_hosts_without_mixing_packages(self):
+        self.send()
+        with connect(self.path) as db:
+            db.execute("INSERT INTO hosts VALUES (?,?,?,?,?)",
+                       ("second", "Second", json.dumps(["baseos"]), digest(self.token), stamp(self.clock)))
+        other = self.next(host_id="second", advisories=[dict(id="ALSA:DEMO-1", severity="Important",
+                          packages=["other-pkg"], cves=["CVE-2099-0002"])])
+        self.assertEqual(self.send(other).status_code, 201)
+        html = self.client.get("/advisories", headers=self.admin).get_data(as_text=True)
+        self.assertEqual(html.count('<details class="finding"'), 1)
+        self.assertIn("Affected hosts <span class=\"num\">2", html)
+        self.assertEqual(len(self.advisory_rows()), 2)
+        row, = self.advisory_rows(q="other-pkg")
+        self.assertEqual(row["Host ID"], "second")
+        self.assertEqual(row["CVEs"], "CVE-2099-0002")
+        self.assertEqual(row["Packages"], "other-pkg")
+
     def test_deduplicate_host_advisory(self):
         self.assertEqual(self.send().status_code,201)
         f=self.state()["findings"]
