@@ -1,12 +1,12 @@
 # ErrataLens deployment
 
-Use an Ansible Core 2.18 controller with SSH and sudo access to one EL9
-Podman 5 server and EL9 clients. Install the
+Use an Ansible Core 2.18 controller with SSH and sudo access to a Podman 5 server
+(EL9 or Debian 13) and EL9 or Debian 12/13 clients. Install the
 collection from the CI artifact or build from the repository root.
 
 ```bash
 bash ansible/check.sh
-ansible-galaxy collection install dist/rorybricks-erratalens-0.3.0.tar.gz
+ansible-galaxy collection install dist/rorybricks-erratalens-0.4.0.tar.gz
 cp ansible/inventory.example.yml inventory.yml
 ansible-vault create credentials.yml
 ```
@@ -16,7 +16,7 @@ at least 16 printable ASCII characters without spaces. Keep vault and real
 inventory files outside Git. Set the inventory hostnames, HTTPS endpoint,
 and the signing fingerprint provided by the repository administrator.
 Set `erratalens_repos` to the actual enabled repository IDs on each client.
-The default is AlmaLinux 9 BaseOS, AppStream and Extras. The RHEL example
+Debian defaults to `debian-security`. AlmaLinux defaults to BaseOS, AppStream and Extras. The RHEL example
 assumes x86_64 and an active subscription.
 
 ```bash
@@ -33,7 +33,7 @@ the existing user has subordinate UID/GID mappings. The default image is
 GHCR latest. Set `erratalens_image` to a new commit tag to roll out an
 update. The role leaves an unchanged running service in place.
 
-Clients verify the pinned key, RPM and repository metadata. For upgrades
+Clients verify the pinned repository key and configure signed DNF or APT metadata. For upgrades
 set `erratalens_package_state: latest`. A client without local state receives
 a one-use token from the controller. The controller calls
 `POST /api/v1/enrollments` over verified HTTPS using the admin password
@@ -52,14 +52,13 @@ manually provisioned installation.
 
 Upgrade the ErrataLens server first. Use the CI collection artifact or
 `bash ansible/check.sh` as shown above. The build script bundles the same
-Python collector as the RPM. A direct Galaxy build of the source directory
+Python collector as both client packages. A direct Galaxy build of the source directory
 skips that step.
 
 Add SSH targets to `erratalens_agentless` in your inventory. Use a stable
 inventory name for each host and configure `erratalens_repos` as for the
 client role. Keep these hosts separate from `erratalens_clients` to avoid
-duplicate registrations. Targets need Python, DNF4, repository access and
-sudo privileges. Only the controller needs HTTPS access to ErrataLens.
+duplicate registrations. Targets need Python and sudo privileges. EL targets need DNF4 and repository access. Debian 12/13 targets need current APT security indexes and dpkg. Schedule `apt update` separately. Only the controller needs HTTPS access to ErrataLens.
 
 ```bash
 # Enroll new hosts and submit their first reports
@@ -86,8 +85,8 @@ old registration, archive its state and enroll again.
 
 ## Inventory controls
 
-Upgrade the ErrataLens server before deploying collection 0.3.0 or client
-RPM 0.1.0-5. The client and collector roles share these inventory variables:
+Upgrade the ErrataLens server before deploying collection 0.4.0 or client
+RPM 0.1.0-6. The client and collector roles share these inventory variables:
 
 ```yaml
 erratalens_collect_inventory: true

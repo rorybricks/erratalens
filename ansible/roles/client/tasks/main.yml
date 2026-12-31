@@ -1,9 +1,11 @@
 ---
-- name: Validate EL9, HTTPS and repository trust settings
+- name: Validate operating system, HTTPS and repository trust settings
   ansible.builtin.assert:
     that:
-      - ansible_facts.os_family == 'RedHat'
-      - ansible_facts.distribution_major_version == '9'
+      - >-
+        (ansible_facts.os_family == 'RedHat' and ansible_facts.distribution_major_version == '9')
+        or (ansible_facts.distribution == 'Debian' and ansible_facts.distribution_major_version in ['12','13'])
+      - ansible_facts.distribution != 'Debian' or erratalens_repos == ['debian-security']
       - erratalens_server_url is match('^https://[^/@?#\s]+$')
       - erratalens_repo_url is match('^https://[^\s]+$')
       - erratalens_signing_fingerprint is match('^[A-F0-9]{40}$')
@@ -11,59 +13,13 @@
       - erratalens_repos | reject('match', '^[A-Za-z0-9][A-Za-z0-9._:-]*$') | list | length == 0
       - erratalens_package_state in ['present', 'latest']
 
-- name: Install key inspection tools
-  ansible.builtin.dnf:
-    name: gnupg2
-    state: present
+- name: Set up signed EL9 client packages
+  ansible.builtin.include_tasks: el9.yml
+  when: ansible_facts.os_family == 'RedHat'
 
-- name: Download candidate public key
-  ansible.builtin.get_url:
-    url: "{{ erratalens_repo_url }}/RPM-GPG-KEY-ErrataLens"
-    dest: /etc/pki/rpm-gpg/ErrataLens.candidate
-    mode: '0644'
-    force: true
-
-- name: Inspect all key fingerprints before trusting the file
-  ansible.builtin.command: gpg --batch --with-colons --show-keys /etc/pki/rpm-gpg/ErrataLens.candidate
-  register: erratalens_key
-  changed_when: false
-
-- name: Require only the pinned repository key
-  ansible.builtin.assert:
-    that:
-      - "erratalens_key.stdout | regex_findall('(?m)^fpr:::::::::([0-9A-F]+):') == [erratalens_signing_fingerprint]"
-
-- name: Install verified repository key
-  ansible.builtin.copy:
-    src: /etc/pki/rpm-gpg/ErrataLens.candidate
-    remote_src: true
-    dest: /etc/pki/rpm-gpg/RPM-GPG-KEY-ErrataLens
-    mode: '0644'
-
-- name: Trust package signatures from the pinned key
-  ansible.builtin.rpm_key:
-    key: /etc/pki/rpm-gpg/RPM-GPG-KEY-ErrataLens
-    fingerprint: ["{{ erratalens_signing_fingerprint }}"]
-
-- name: Configure the signed EL9 repository
-  ansible.builtin.yum_repository:
-    name: erratalens
-    description: ErrataLens EL9
-    baseurl: "{{ erratalens_repo_url }}/"
-    gpgkey: file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ErrataLens
-    gpgcheck: true
-    repo_gpgcheck: true
-    includepkgs: erratalens-client
-    enabled: true
-
-- name: Initialize DNF metadata verification
-  ansible.builtin.command: dnf -y --disablerepo=* --enablerepo=erratalens makecache
-  changed_when: false
-
-- name: Install client from signed repository
-  ansible.builtin.dnf:
-    name: erratalens-client
-    state: "{{ erratalens_package_state }}"
+- name: Set up signed Debian client packages
+  ansible.builtin.include_tasks: debian.yml
+  when: ansible_facts.distribution == 'Debian'
 
 - name: Check existing registration
   ansible.builtin.stat:

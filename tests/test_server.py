@@ -182,6 +182,21 @@ class AppTests(unittest.TestCase):
         self.clock = datetime(2029, 6, 1, tzinfo=timezone.utc)
         self.assertEqual(self.state()["inventory"]["lifecycle"]["status"], "Ended")
 
+    def test_debian_security_scope_and_host_view(self):
+        with connect(self.path) as db:
+            db.execute("UPDATE hosts SET repos=? WHERE id='lab'", (json.dumps(["debian-security"]),))
+        report = dict(self.raw, os_id="debian", os_version="13",
+                      repos=[{"id": "debian-security", "state": "fresh"}],
+                      advisories=[dict(id="DEB:sample", severity="Unknown",
+                                       packages=["sample:amd64=1:1.0-1"], cves=[])])
+        self.assertEqual(self.send(report).status_code, 201)
+        self.assertEqual(self.state()["compliance"], "Pending")
+        html = self.client.get("/hosts/lab", headers=self.admin).data
+        for value in (b"Debian 13 LTS", b"2030-06-30", b"dpkg", b"DEB:sample"):
+            self.assertIn(value, html)
+        self.assertNotIn(b"RPM", html)
+        self.assertNotIn(b"DNF", html)
+
     def test_collection_methods_and_history(self):
         self.assertEqual(self.state()["method"], "Unknown")
         self.assertEqual(self.send(dict(self.raw, collection_method="invalid")).status_code, 400)

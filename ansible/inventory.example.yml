@@ -10,6 +10,7 @@ all:
     erratalens_clients:
       hosts:
         app.example.org:
+        debian12.example.org:
         db.example.org:
           erratalens_repos:
             - rhel-9-for-x86_64-baseos-rpms

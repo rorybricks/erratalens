@@ -106,3 +106,8 @@ maintenance ends. Dates for [AlmaLinux](https://wiki.almalinux.org/release-notes
 and [RHEL](https://access.redhat.com/support/policy/updates/errata) 8, 9 and 10
 are maintained in `server/inventory.py`. Minor release support, subscriptions
 and extended support contracts are outside this calculation.
+
+Debian hosts use the [Debian LTS end dates](https://www.debian.org/releases/)
+for 12 and 13. LTS applies to selected architectures and packages only.
+Enroll these hosts with the single repository ID `debian-security` and
+keep the Debian security archive enabled on the host.

@@ -46,3 +46,11 @@ for page in /site/index.html /site/el9/index.html; do
   grep -Fq "$key" "$page"
   grep -Fq "href=\"$base${packages[0]}\"" "$page"
 done
+
+# APT verifies the signed Release index and its chain of package hashes.
+cp -R /input/apt /site/apt
+cd /site/apt
+gpg --armor --export "$key" > erratalens.asc
+gpg --batch --local-user "$key" --digest-algo SHA256 --clearsign -o InRelease Release
+gpg --verify InRelease
+chmod -R a+rX /site/apt

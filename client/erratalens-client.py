@@ -1,7 +1,8 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: Apache-2.0
-"""Read-only ErrataLens collector. DNF4 adapter is deliberately fail-closed."""
+"""Read-only ErrataLens collector. DNF4 and Debian security index adapters."""
 import argparse
+from email.utils import parsedate_to_datetime
 from contextlib import closing
 import ipaddress
 import shutil
@@ -155,7 +156,138 @@ def os_info():
     return info
 
 
+DEBIAN_SUITES = {"12": "bookworm-security", "13": "trixie-security"}
+
+
+def debian_packages():
+    fields = r"${db:Status-Status}\t${Package}\t${Version}\t${Architecture}\n"
+    rows = []
+    for line in command(["dpkg-query", "-W", "-f", fields]).stdout.splitlines():
+        status, name, version, arch = line.split("\t")
+        if status not in ("installed", "not-installed", "config-files"):
+            raise ValueError("Incomplete dpkg transaction")
+        if status == "installed":
+            rows.append(dict(name=name, version=version, arch=arch))
+    if not rows:
+        raise ValueError("No installed dpkg packages")
+    return rows
+
+
+def deb_newer(version, installed):
+    if version == installed:
+        return False
+    try:
+        command(["dpkg", "--compare-versions", version, "gt", installed])
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode == 1:
+            return False
+        raise
+    return True
+
+
+def deb_records(text):
+    for paragraph in text.strip().split("\n\n"):
+        if paragraph.strip():
+            yield dict(line.split(": ", 1) for line in paragraph.splitlines()
+                       if not line.startswith((" ", "\t")) and ": " in line)
+
+
+def security_index(target, suite):
+    # Use APT's trusted local indexes only. Never refresh or change system APT state.
+    if target.get("Trusted") != "yes" or target.get("Origin") != "Debian":
+        raise ValueError("Untrusted APT index")
+    prefix, marker, _ = target["Filename"].rpartition("_dists_" + suite + "_")
+    if not marker:
+        raise ValueError("Unexpected APT path")
+    release = Path(prefix + marker + "InRelease").read_text()
+    headers = next(deb_records(release.split("\n\n", 1)[1]))
+    if headers["Codename"] != suite or headers["Label"] != "Debian-Security":
+        raise ValueError("Wrong suite")
+    now = datetime.datetime.now(datetime.timezone.utc)
+    if parsedate_to_datetime(headers["Valid-Until"]) <= now:
+        return None
+    if parsedate_to_datetime(headers["Date"]) > now + datetime.timedelta(minutes=5):
+        raise ValueError("Future APT release")
+    data = command(["/usr/lib/apt/apt-helper", "cat-file", target["Filename"]]).stdout
+    encoded = data.encode()
+    digest = hashlib.sha256(encoded).hexdigest()
+    if not any(line.split() == [digest, str(len(encoded)), target["MetaKey"]]
+               for line in release.splitlines() if digest in line):
+        raise ValueError("APT index checksum mismatch")
+    return data
+
+
+def check_debian(repo, suite):
+    if repo != "debian-security":
+        return "failed", []
+    try:
+        native = command(["dpkg", "--print-architecture"]).stdout.strip()
+        installed = {(p["name"], p["arch"]): p["version"] for p in debian_packages()}
+        arches = {a for _, a in installed if a != "all"} | {native}
+        covered = set()
+        updates = {}
+        targets = command(["apt-get", "indextargets", "Identifier: Packages"])
+        if targets.stderr.strip():
+            return "failed", []
+        for target in deb_records(targets.stdout):
+            if target.get("Codename") != suite or target.get("Label") != "Debian-Security":
+                continue
+            data = security_index(target, suite)
+            if data is None:
+                return "stale", []
+            if target["Component"] == "main" and data.strip():
+                covered.add(target["Architecture"])
+            for row in deb_records(data):
+                name, arch, version = row["Package"], row["Architecture"], row["Version"]
+                old = installed.get((name, arch))
+                if old and deb_newer(version, old):
+                    source = row.get("Source", name).split()[0]
+                    # '+' is valid in Debian names but outside the v1 advisory ID alphabet.
+                    aid = "DEB:" + source.replace("+", "_")
+                    updates.setdefault(aid, set()).add(f"{name}:{arch}={version}")
+        if not arches.issubset(covered):
+            return "no_advisory_metadata", []
+        return "fresh", [dict(id=aid, severity="Unknown", packages=sorted(packages), cves=[])
+                         for aid, packages in sorted(updates.items())]
+    except (OSError, ValueError, KeyError, TypeError, IndexError, StopIteration,
+            OverflowError, subprocess.SubprocessError):
+        return "failed", []
+
+
+def debian_kernel(packages):
+    latest = None
+    for package in packages:
+        if re.fullmatch(r"linux-image-[0-9][A-Za-z0-9.+~-]*", package["name"]):
+            if not latest or deb_newer(package["version"], latest["version"]):
+                latest = package
+    if latest:
+        return latest["name"][len("linux-image-"):]
+
+
+def debian_upgrade():
+    # dpkg logs in local time. Count upgrades only after successful configuration.
+    pending = set()
+    last = None
+    for name in ("dpkg.log.1", "dpkg.log"):
+        path = Path("/var/log") / name
+        if not path.exists():
+            continue
+        with path.open() as log:
+            for line in log:
+                parts = line.split()
+                if len(parts) != 6:
+                    continue
+                if parts[2] == "upgrade":
+                    pending.add((parts[3], parts[5]))
+                elif parts[2:4] == ["status", "installed"] and (parts[4], parts[5]) in pending:
+                    pending.remove((parts[4], parts[5]))
+                    last = int(datetime.datetime.fromisoformat(" ".join(parts[:2])).timestamp())
+    return last
+
+
 def default_repos(info, arch):
+    if info.get("ID") == "debian":
+        return ["debian-security"]
     if info.get("ID") == "rhel":
         major = info.get("VERSION_ID", "").split(".")[0]
         return ["rhel-"+major+"-for-"+arch+"-"+name+"-rpms" for name in ("baseos", "appstream")]
@@ -222,7 +354,7 @@ def virtualization():
         return value
 
 
-def inventory(include_network=False):
+def inventory(include_network=False, debian=False):
     """Probe independently so unavailable tools never affect advisory coverage."""
     data = {"collector_version": VERSION}
 
@@ -251,9 +383,14 @@ def inventory(include_network=False):
     probe("virtualization", virtualization)
     probe("selinux", lambda: {"Enforcing": "Enforcing", "Permissive": "Permissive",
                              "Disabled": "Disabled"}[command(["getenforce"]).stdout.strip()])
-    probe("latest_kernel", latest_kernel)
-    probe("last_upgrade", last_upgrade)
-    probe("package_count", lambda: command(["rpm", "-qa", "--qf", "1\\n"]).stdout.count("1"))
+    if debian:
+        probe("latest_kernel", lambda: debian_kernel(debian_packages()))
+        probe("last_upgrade", debian_upgrade)
+        probe("package_count", lambda: len(debian_packages()))
+    else:
+        probe("latest_kernel", latest_kernel)
+        probe("last_upgrade", last_upgrade)
+        probe("package_count", lambda: command(["rpm", "-qa", "--qf", "1\\n"]).stdout.count("1"))
     if include_network:
         probe("hostname", lambda: platform.node()[:253] or None)
         probe("addresses", network_addresses)
@@ -266,8 +403,13 @@ def build_report(host_id, repos, checker=check_repo, *, collect_inventory=True, 
     coverage=[]; findings=[]
     # RHEL and AlmaLinux share the DNF4 advisory adapter.
     supported = info.get("ID") in ("almalinux", "rhel") and info.get("VERSION_ID","").split(".")[0] in ("8","9","10")
+    debian = info.get("ID") == "debian"
+    suite = DEBIAN_SUITES.get(info.get("VERSION_ID")) if debian else None
     for repo in repos:
-        state, rows = checker(repo) if supported else ("failed",[])
+        if suite:
+            state, rows = check_debian(repo, suite)
+        else:
+            state, rows = checker(repo) if supported else ("failed", [])
         coverage.append({"id":repo,"state":state})
         findings.extend(rows)
     fresh=sum(r["state"]=="fresh" for r in coverage)
@@ -286,12 +428,15 @@ def build_report(host_id, repos, checker=check_repo, *, collect_inventory=True, 
                 observed_at=timestamp(),os_id=info.get("ID","unknown"),
                 os_version=info.get("VERSION_ID","unknown"),arch=platform.machine(),
                 running_kernel=platform.release(),status=status,repos=coverage,
-                **({"inventory": inventory(include_network)} if collect_inventory else {}),
+                **({"inventory": inventory(include_network, debian)} if collect_inventory else {}),
                 **(reboot_hint() if supported else {}),
+                **({"reboot_required": True} if suite and Path("/run/reboot-required").is_file() else {}),
                 advisories=[dict(row,packages=sorted(row["packages"]),cves=sorted(row["cves"])) for _,row in sorted(merged.items())])
 
 
 def installed_packages():
+    if os_info().get("ID") == "debian":
+        return debian_packages()
     result=command(["rpm","-qa","--qf","%{NAME}\\t%{EPOCH}\\t%{VERSION}\\t%{RELEASE}\\t%{ARCH}\\n"])
     rows=[]
     for line in result.stdout.splitlines():
@@ -401,7 +546,7 @@ def main():
         report=build_report(state.get("system_id","local-preview"),repos, **options)
         # The local preview has a stable key. The upload API accepts only booleans.
         report.setdefault("reboot_required", None)
-        # Full RPM inventory is for local inspection only, never sent to server.
+        # Full package inventory is for local inspection only, never sent to server.
         print(json.dumps({"report":report,"local_installed_packages":installed_packages()},indent=2))
         return
     base=cfg.get("server","url")
