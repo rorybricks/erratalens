@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Backup &amp; restore · ErrataLens{% endblock %}
+{% block content %}
+<a class="back" href="{{ url_for('manage_hosts') }}">← Manage hosts</a>
+<h1>Backup &amp; restore</h1>
+{% if error %}<p role="alert" class="management danger">{{ error }}</p>
+{% elif request.args.get('imported') == '1' %}<p role="status" class="management good">Backup imported. Verify your hosts and history before switching traffic.</p>{% endif %}
+<p>Current database · {{ counts.hosts }} hosts including archived hosts · {{ counts.reports }} reports</p>
+<section class="panel management">
+  <h2>Export server data</h2>
+  <p>Download all hosts, registration and reporting token hashes, tags, archive history, reports, first-seen dates and SLA settings. Store the file securely. It contains sensitive inventory and is unencrypted.</p>
+  <p>For a final migration, pause writes before exporting. Changes after the snapshot stay on this server.</p>
+  <form method="post" action="{{ url_for('export_backup') }}">
+    <input type="hidden" name="token" value="{{ token('backup-export') }}">
+    <button>Download backup</button>
+  </form>
+</section>
+<section class="panel management">
+  <h2>Import on a new server</h2>
+  <p>Use an empty database on the same ErrataLens version. Configure the admin password and HTTPS separately. Keep the same server URL so existing agents can reconnect.</p>
+  {% if can_import %}
+  <p>Upload a trusted .elbackup file. For requests over 512 MiB or a proxy timeout, use the container import command.</p>
+  <form method="post" enctype="multipart/form-data" action="{{ url_for('import_backup') }}">
+    <input type="hidden" name="token" value="{{ token('backup-import') }}">
+    <input type="file" name="backup" aria-label="Backup file" accept=".elbackup" required>
+    <p><label><input type="checkbox" name="confirm" value="yes" required> I trust this backup and want to restore the saved host credentials and data.</label></p>
+    <button>Import backup</button>
+  </form>
+  {% else %}
+  <p><strong>Import unavailable.</strong> This database already contains data. Start the new container with a fresh data volume to import a backup.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -124,6 +124,12 @@ The unit starts with the user manager. For startup at boot without login,
 enable lingering with `loginctl enable-linger "$USER"`.
 See the [server guide](server/README.md) for HTTPS and enrollment.
 
+## Server migration
+
+Use **Manage hosts → Backup & restore** to download a full server backup
+and import it on a fresh instance. See the [migration guide](server/README.md#move-the-server-to-another-host)
+for container commands, older source images and how to keep agents enrolled.
+
 ## Published server image
 
 After the tests, RPM build and container checks pass on a push to `main`,

@@ -10,17 +10,19 @@ import os
 import re
 import secrets
 import sqlite3
+import tempfile
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import advisories
+import backup
 import trends
 import sla
 from inventory import describe, validate_inventory
 from fleet import fleet_view, export_report
 import click
-from flask import Flask, abort, g, jsonify, render_template, request, Response, redirect, url_for
+from flask import Flask, abort, g, jsonify, render_template, request, Response, redirect, send_file, url_for
 
 UTC = timezone.utc
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
@@ -425,6 +427,70 @@ def create_app(config=None):
         if app.config["DEMO"] or not hmac.compare_digest(
                 request.form.get("token", "").encode(), expected.encode()):
             abort(403)
+
+    @app.get("/backup")
+    def backup_page(error=None):
+        if app.config["DEMO"]:
+            abort(403)
+        can_import = backup.empty(db())
+        counts = {table: db().execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+                  for table in ("hosts", "reports")}
+        return render_template("backup.html", can_import=can_import, counts=counts,
+                               token=management_token, error=error)
+
+    @app.post("/backup/export")
+    def export_backup():
+        check_management("backup-export")
+        output = tempfile.TemporaryFile()
+        try:
+            backup.export_data(db(), output)
+            length = output.tell()
+            output.seek(0)
+            filename = app.config["NOW"]().strftime("erratalens-%Y%m%d-%H%M%S.elbackup")
+            response = send_file(output, mimetype="application/octet-stream", as_attachment=True,
+                                 download_name=filename, conditional=False)
+            response.content_length = length
+            return response
+        except Exception:
+            output.close()
+            raise
+
+    @app.post("/backup/import")
+    def import_backup():
+        if app.config["DEMO"]:
+            abort(403)
+        request.max_content_length = backup.WEB_LIMIT
+        check_management("backup-import")
+        upload = request.files.get("backup")
+        if not upload or request.form.get("confirm") != "yes":
+            return backup_page("Select a trusted backup and confirm the import."), 400
+        try:
+            backup.import_data(db(), upload.stream)
+        except backup.NotEmpty:
+            return backup_page("Import requires an empty database. No changes were made."), 409
+        except backup.INVALID:
+            return backup_page("Invalid, damaged or incompatible backup. No changes were made."), 400
+        return redirect(url_for("backup_page", imported=1), code=303)
+
+    @app.cli.command("export-backup")
+    def export_backup_cli():
+        """Write a full migration backup to standard output."""
+        if app.config["DEMO"]:
+            raise click.ClickException("Backup disabled in demo mode")
+        backup.export_data(db(), click.get_binary_stream("stdout"))
+
+    @app.cli.command("import-backup")
+    def import_backup_cli():
+        """Restore a trusted backup from standard input into an empty database."""
+        if app.config["DEMO"]:
+            raise click.ClickException("Import disabled in demo mode")
+        try:
+            counts = backup.import_data(db(), click.get_binary_stream("stdin"))
+        except backup.NotEmpty:
+            raise click.ClickException("Import requires an empty database") from None
+        except backup.INVALID:
+            raise click.ClickException("Invalid, damaged or incompatible backup") from None
+        click.echo(f"Imported {counts['hosts']} hosts and {counts['reports']} reports.")
 
     @app.route("/sla", methods=["GET", "POST"])
     def patch_sla():

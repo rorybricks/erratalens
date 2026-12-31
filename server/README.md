@@ -58,6 +58,81 @@ podman run -d --name erratalens \
 
 Use the same rootless Podman account. Use `podman exec erratalens flask --app app create-enrollment ...` to enroll hosts. Configure your existing Caddy HTTPS reverse proxy for the loopback address, choosing another port if 8000 is occupied.
 
+## Move the server to another host
+
+The server keeps its data in SQLite on the `erratalens-data` volume. The
+container image and CSV reports alone cannot restore the fleet. Use one
+**.elbackup** file to carry active and archived hosts, repository scopes,
+tags, reports, inventory, advisory history, SLA policy, registration and
+reporting token hashes, revocations and form replay protection.
+
+### Using the web interface
+
+1. Start a new server with a **fresh volume** and the same release. Set
+   `ERRATALENS_ADMIN_PASSWORD` and configure HTTPS separately. Keep the
+   destination isolated from reporting traffic during import.
+2. On the old server, open **Manage hosts → Backup & restore → Download
+   backup**. A live export takes a consistent snapshot including committed
+   WAL changes. For the final move, pause agent uploads, Ansible collection,
+   enrollment and admin edits before exporting. Changes after the snapshot
+   will stay on the old host.
+3. On the new server, open **Manage hosts → Backup & restore**, select the
+   trusted file, confirm and choose **Import backup**. Import checks the
+   format and SHA-256 checksum and restores in one transaction. It refuses
+   to merge or overwrite data, including an existing policy. A failed
+   restore leaves the database unchanged.
+4. Compare host and report counts, tags, history and policy on the two
+   servers. Stop the old service, point the existing HTTPS address at the
+   new host and resume uploads. Confirm a fresh report arrives. Keep the
+   original volume offline until verification is complete. A rollback to
+   the old snapshot loses later writes and can undo token revocations.
+
+Keep the same server URL and trusted TLS identity. Agents store the URL
+and their own credentials locally. The Ansible controller also keeps its
+own state. Preserve these files to keep existing registrations working.
+The backup excludes the admin password, proxy configuration, TLS keys,
+Quadlet, environment file and client or controller files.
+
+### Container commands
+
+For large databases use the CLI. The web import request limit is 512 MiB
+including multipart overhead. Reverse proxies may have smaller limits,
+and long requests may time out. Web export also needs temporary disk space
+for the snapshot. Run these commands as the account that owns the container.
+For Docker, substitute `docker` for `podman`. Do not allocate a TTY.
+
+On the source host, write a private file and transfer it over SSH. Replace
+`new-host` with the destination.
+
+```bash
+set -eu
+umask 077
+file="erratalens-$(date -u +%Y%m%d-%H%M%S).elbackup"
+podman exec erratalens flask --app app export-backup > "$file"
+scp -p "$file" new-host:~/
+```
+
+If the source image already includes Patch SLAs but predates the backup
+commands, run this alternative export from this repository's root on the
+old host. It opens the running container's database read-only.
+
+```bash
+umask 077
+podman exec -i erratalens python - < server/backup.py > migration.elbackup
+```
+
+On the destination host, start the new container with an empty volume
+and replace the filename below with the transferred file.
+
+```bash
+podman exec -i erratalens flask --app app import-backup < migration.elbackup
+```
+
+Backups are **unencrypted** and contain sensitive inventory and credential
+hashes. Use encrypted storage and transfer, and restore only files you
+trust. The checksum detects accidental damage. It cannot authenticate the
+source. Backup and restore are disabled in the web and CLI demo modes.
+
 ## Reporting behavior
 
 - Last attempted report and last complete snapshot are independent.
@@ -67,7 +142,7 @@ Use the same rootless Podman account. Use `podman exec erratalens flask --app ap
 - Stale observation or receipt time (24h default) is shown without erasing findings.
 - Running kernel is inventory only, not a reboot signal.
 
-SQLite uses WAL. Back up via SQLite online backup API, not by copying an active main database file alone; test restore off-host. Automatic backup, report retention, multi-user access, rate limiting, and real deployment hardening are not yet implemented. Use for development on a trusted network only.
+SQLite uses WAL. Use the [migration backup](#move-the-server-to-another-host) instead of copying the active main database file alone. Automatic backup, report retention, multi-user access, rate limiting, and real deployment hardening are not yet implemented. Use for development on a trusted network only.
 
 Read [the API contract](../docs/api.md) and [agent instructions](../client/README.md). Original starter portions retain the MIT notice linked at repository root; new contributions are Apache-2.0.
 
