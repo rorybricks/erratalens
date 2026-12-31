@@ -176,3 +176,13 @@ button,.button:last-child{background:#08766f;color:white;border-color:#08766f}
   .trend svg{font-size:16px}
   .history-filters select{flex-basis:100%}
 }
+.management{padding:20px;overflow-wrap:anywhere}
+.management h2{margin-top:0}
+.host-actions{display:flex;flex-wrap:wrap;gap:16px;align-items:center}
+.host-actions>div{flex:1 1 240px}
+.host-actions small,.host-actions input{display:block;margin-top:5px;width:100%}
+form.host-actions{align-items:flex-end}
+a.danger{color:#a42626}
+button.danger{background:#a42626;border-color:#a42626}
+dialog.management{position:relative;max-width:min(100%,520px);border:1px solid var(--line);border-radius:13px;color:inherit}
+.management>code{user-select:all}

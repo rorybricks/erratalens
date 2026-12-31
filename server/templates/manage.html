@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Manage hosts · ErrataLens{% endblock %}
+{% block content %}
+<h1>Manage hosts</h1>
+{% if not demo %}
+<section class="panel management">
+<h2>Add host</h2>
+<form method="post" class="host-actions">
+<input type="hidden" name="token" value="{{ token('add') }}">
+<label>Host label <input name="label" required maxlength="120" placeholder="web-01"></label>
+<label>Required repository IDs, comma-separated <input name="repos" required placeholder="baseos, appstream"></label>
+<button>Get registration token</button>
+</form>
+<p>Each token registers one host and expires after 24 hours.</p>
+</section>
+{% endif %}
+<p>Revoke stops reporting. Archive removes a host from fleet statistics and keeps its reports. Restore returns it to the fleet with its existing reporting status.</p>
+{% for h in hosts %}
+{% if loop.changed(h.archived) %}<h2>{{ 'Archived' if h.archived else 'Active fleet' }}</h2>{% endif %}
+<article class="panel management host-actions">
+<div><a class="host" href="{{ url_for('host_detail', host_id=h.id) }}">{{ h.label }}</a>
+<small>{{ h.id }}</small></div>
+<span>Reporting · {{ h.reporting }}</span>
+{% if not demo %}
+{% for action in ['revoke', 'restore' if h.archived else 'archive'] %}
+{% if action != 'revoke' or h.reporting != 'Revoked' %}
+<form method="post" action="{{ url_for('change_host', host_id=h.id, action=action) }}">
+<input type="hidden" name="token" value="{{ token(action, h.id) }}">
+<button>{{ action|capitalize }}</button>
+</form>
+{% endif %}
+{% endfor %}
+<a class="danger" href="{{ url_for('confirm_delete', host_id=h.id) }}">Delete…</a>
+{% endif %}
+</article>
+{% else %}<p>No hosts registered.</p>{% endfor %}
+{% endblock %}

@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block content %}
+<dialog open aria-labelledby="delete-title" class="management">
+<h2 id="delete-title">Permanently delete {{ host.label }}?</h2>
+<code>{{ host.id }}</code>
+<p>This deletes the host, credentials, tags and all its reports and history. You cannot undo this.</p>
+<form method="post" class="host-actions">
+<input type="hidden" name="token" value="{{ token }}">
+<a href="{{ url_for('manage_hosts') }}" autofocus>Cancel</a>
+<button class="danger">Delete permanently</button>
+</form>
+</dialog>
+{% endblock %}

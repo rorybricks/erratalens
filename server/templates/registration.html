@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>One-time registration token</h1>
+<section class="panel management">
+<p>Copy this token now. It expires at {{ expires_at }} and cannot be displayed again.</p>
+<code>{{ registration_token }}</code>
+<p>Store it in <code>/etc/erratalens/registration.token</code> on the host, owned by root with permissions 0600. With the server endpoint configured, run <code>sudo erratalens-client --register</code>.</p>
+<p>Host ID · {{ host_id }}<br>Required repositories · {{ required_repos|join(', ') }}</p>
+<a href="{{ url_for('manage_hosts') }}">Return to host management</a>
+</section>
+{% endblock %}

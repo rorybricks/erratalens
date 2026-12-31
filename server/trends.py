@@ -42,6 +42,8 @@ def history(db, args, current, stale_hours):
         SELECT d.at, r.status, r.observed < d.cutoff AS stale,
                CASE WHEN r.status='complete' THEN json_array_length(r.payload,'$.advisories') END AS pending
         FROM days d JOIN hosts h ON h.registered <= d.at
+        AND NOT EXISTS (SELECT 1 FROM host_archives a WHERE a.host_id=h.id
+                        AND a.archived <= d.at AND (a.restored IS NULL OR a.restored > d.at))
         LEFT JOIN host_tags t ON t.host_id=h.id
         LEFT JOIN reports r ON r.rowid=(
             SELECT rowid FROM reports WHERE host_id=h.id AND received BETWEEN d.cutoff AND d.at

@@ -170,3 +170,17 @@ keep the Debian security archive enabled on the host.
 Ubuntu 22.04, 24.04 and 26.04 LTS use `ubuntu-security`. The host view shows
 [standard support](https://ubuntu.com/about/release-cycle) dates from Ubuntu's
 `distro-info-data` package. Ubuntu Pro and ESM are outside this scope.
+
+### Manage hosts in the dashboard
+
+Sign in as admin and open **Manage hosts**. Enter a label and the required
+repository IDs separated by commas. Select **Get registration token** and
+copy the single-use token to the client's root-owned
+`/etc/erratalens/registration.token` (mode 0600). It expires after 24 hours.
+
+**Revoke** invalidates reporting and any unused registration token. Use
+**Archive** to remove a host from fleet totals, exports and current advisory
+counts. Archiving alone still permits reporting. **Restore** returns the host
+to the fleet without changing its credentials. Daily history preserves the
+periods when the host was active. **Delete** permanently removes the host,
+its credentials, tags and all report history after confirmation.

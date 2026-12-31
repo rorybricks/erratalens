@@ -64,7 +64,7 @@ def explorer(db, args, severities, is_stale):
     groups = {}
     snapshots = db.execute("""
         SELECT h.id, h.label, last.observed, last.received, last.status, good.payload
-        FROM hosts h
+        FROM active_hosts h
         JOIN reports last ON last.rowid = (SELECT rowid FROM reports WHERE host_id=h.id
                                            ORDER BY observed DESC LIMIT 1)
         JOIN reports good ON good.rowid = (SELECT rowid FROM reports WHERE host_id=h.id

@@ -29,6 +29,12 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS hosts (
  id TEXT PRIMARY KEY, label TEXT NOT NULL, repos TEXT NOT NULL, token_hash TEXT,
  registered TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS host_archives (
+ host_id TEXT NOT NULL REFERENCES hosts(id), archived TEXT NOT NULL, restored TEXT);
+CREATE UNIQUE INDEX IF NOT EXISTS current_archive ON host_archives(host_id) WHERE restored IS NULL;
+CREATE INDEX IF NOT EXISTS archive_history ON host_archives(host_id, archived, restored);
+CREATE VIEW IF NOT EXISTS active_hosts AS
+ SELECT * FROM hosts WHERE id NOT IN (SELECT host_id FROM host_archives WHERE restored IS NULL);
 CREATE TABLE IF NOT EXISTS host_tags (
  host_id TEXT PRIMARY KEY REFERENCES hosts(id), team TEXT NOT NULL, environment TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS enrollments (
@@ -163,6 +169,10 @@ def ingest(db, host, raw, current):
     fingerprint=digest(payload)
     with db:
         db.execute("BEGIN IMMEDIATE")
+        # Credentials may have changed during report validation.
+        if not db.execute("SELECT 1 FROM hosts WHERE id=? AND token_hash IS ?",
+                          (host["id"], host["token_hash"])).fetchone():
+            return "unauthorized", 401
         old=db.execute("SELECT fingerprint FROM reports WHERE host_id=? AND id=?",(host["id"],report["report_id"])).fetchone()
         if old:
             if old["fingerprint"] != fingerprint:
@@ -273,7 +283,7 @@ def create_app(config=None):
     @app.get("/reports/<fmt>")
     def dashboard(fmt=None):
         current = app.config["NOW"]()
-        rows = db().execute("SELECT * FROM hosts ORDER BY label")
+        rows = db().execute("SELECT * FROM active_hosts ORDER BY label")
         hosts = [summary(db(), h, current, app.config["STALE_HOURS"]) for h in rows]
         view = fleet_view(hosts, request.args, SEVERITIES)
         view.update(demo=app.config["DEMO"], generated=stamp(current)[:16].replace("T", " "))
@@ -384,6 +394,77 @@ def create_app(config=None):
         return dict(host_id=host_id, registration_token=token, expires_at=expires,
                     required_repos=repos)
 
+    def management_token(action, host_id=""):
+        message = json.dumps(["management", action, host_id]).encode()
+        return hmac.new(signing_key, message, "sha256").hexdigest()
+
+    def check_management(action, host_id=""):
+        expected = management_token(action, host_id)
+        if app.config["DEMO"] or not hmac.compare_digest(
+                request.form.get("token", "").encode(), expected.encode()):
+            abort(403)
+
+    @app.get("/hosts")
+    def manage_hosts():
+        rows = db().execute("""
+            SELECT h.id, h.label, a.host_id IS NOT NULL AS archived,
+                   CASE WHEN h.token_hash IS NOT NULL THEN 'Enabled'
+                        WHEN e.expires > ? THEN 'Awaiting registration'
+                        WHEN e.host_id IS NOT NULL THEN 'Registration expired'
+                        ELSE 'Revoked' END AS reporting
+            FROM hosts h LEFT JOIN enrollments e ON e.host_id=h.id
+            LEFT JOIN host_archives a ON a.host_id=h.id AND a.restored IS NULL
+            ORDER BY archived, h.label, h.id""", (stamp(app.config["NOW"]()),))
+        return render_template("manage.html", hosts=rows, token=management_token,
+                               demo=app.config["DEMO"])
+
+    @app.post("/hosts")
+    def add_host():
+        check_management("add")
+        try:
+            result = issue_enrollment(request.form.get("label"),
+                                      request.form.get("repos", "").split(","), 24)
+        except ValueError as exc:
+            abort(400, str(exc))
+        return render_template("registration.html", **result), 201
+
+    @app.get("/hosts/<host_id>/delete")
+    def confirm_delete(host_id):
+        if app.config["DEMO"]:
+            abort(403)
+        host = db().execute("SELECT id,label FROM hosts WHERE id=?", (host_id,)).fetchone()
+        if not host:
+            abort(404)
+        return render_template("delete.html", host=host, token=management_token("delete", host_id))
+
+    @app.post("/hosts/<host_id>/<action>")
+    def change_host(host_id, action):
+        if action not in ("archive", "restore", "revoke", "delete"):
+            abort(404)
+        check_management(action, host_id)
+        with db() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if not conn.execute("SELECT 1 FROM hosts WHERE id=?", (host_id,)).fetchone():
+                abort(404)
+            current = stamp(app.config["NOW"]())
+            if action == "archive":
+                conn.execute("INSERT OR IGNORE INTO host_archives VALUES (?,?,NULL)", (host_id, current))
+            elif action == "restore":
+                conn.execute("UPDATE host_archives SET restored=? WHERE host_id=? AND restored IS NULL",
+                             (current, host_id))
+            elif action == "revoke":
+                revoke_credentials(conn, host_id)
+            else:
+                for table in ("first_seen", "reports", "host_tags", "enrollments", "host_archives"):
+                    conn.execute(f"DELETE FROM {table} WHERE host_id=?", (host_id,))
+                conn.execute("DELETE FROM hosts WHERE id=?", (host_id,))
+        return redirect(url_for("manage_hosts"), code=303)
+
+    def revoke_credentials(conn, host_id):
+        if conn.execute("UPDATE hosts SET token_hash=NULL WHERE id=?", (host_id,)).rowcount != 1:
+            raise click.ClickException("Unknown host")
+        conn.execute("DELETE FROM enrollments WHERE host_id=?", (host_id,))
+
     @app.post("/api/v1/enrollments")
     def enrollment_api():
         # Keep this under the dashboard's admin authentication guard.
@@ -444,9 +525,7 @@ def create_app(config=None):
     @click.argument("host_id")
     def revoke(host_id):
         with db():
-            if db().execute("UPDATE hosts SET token_hash=NULL WHERE id=?",(host_id,)).rowcount!=1:
-                raise click.ClickException("Unknown host")
-            db().execute("DELETE FROM enrollments WHERE host_id=?",(host_id,))
+            revoke_credentials(db(), host_id)
         click.echo("Token revoked; historical reports retained.")
     @app.cli.command("import-report")
     @click.argument("path",type=click.Path(exists=True,dir_okay=False))
