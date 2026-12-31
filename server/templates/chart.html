@@ -1,0 +1,45 @@
+{% macro chart(counts, sla=false) %}
+<section class="card trend">
+  <h2>{{ 'SLA compliance trend' if sla else 'Host status' if counts else 'Compliance rate' }}</h2>
+  {% if counts %}
+  <div class="legend">{% for state in ['Compliant','Pending','Unknown'] %}<span class="key-{{ state }}">{{ state }}</span>{% endfor %}</div>
+  {% else %}<p>{{ "Hosts within SLA" if sla else "Compliant hosts" }} as a share of active hosts in scope</p>{% endif %}
+  {% set width = 460 / days %}
+  <svg viewBox="0 0 526 244" role="img" aria-label="{{ 'Daily host counts by status' if counts else 'Daily compliance percentage' }}. Exact values in the daily breakdown.">
+    {% set ticks = [0, peak//2, peak] if counts and peak > 1 else [0, peak] if counts else [0,25,50,75,100] %}
+    {% for tick in ticks %}
+      {% set y = 206 - 188 * tick / (peak if counts else 100) %}
+      <line x1="44" x2="504" y1="{{ y }}" y2="{{ y }}" stroke="#dce4ef"/>
+      <text x="37" y="{{ y+4 }}" text-anchor="end">{{ tick }}{{ '' if counts else '%' }}</text>
+    {% endfor %}
+    {% if not counts %}
+    <path fill="none" stroke="#08766f" stroke-width="3" stroke-linejoin="round" d="
+      {% for p in series %}{% if p.total %}
+        {{ 'M' if loop.first or not loop.previtem.total else 'L' }}{{ 44 + (loop.index0 + 0.5)*width }},{{ 206 - 1.88*p.percent }}
+      {% endif %}{% endfor %}"/>
+    {% endif %}
+    {% for p in series %}
+      {% set x = 44 + loop.index0*width %}
+      {% if p.total %}
+        {% if counts %}
+        <g><title>{{ p.day }} · {{ p.Compliant }} compliant, {{ p.Pending }} pending, {{ p.Unknown }} unknown</title>
+          {% set stack = namespace(y=206) %}
+          {% for state in ['Compliant','Pending','Unknown'] %}
+            {% set height = 188 * p[state] / peak %}
+            {% set stack.y = stack.y - height %}
+            <rect class="key-{{ state }}" x="{{ x+width*0.1 }}" y="{{ stack.y }}" width="{{ width*0.8 }}" height="{{ height }}"/>
+          {% endfor %}
+        </g>
+        {% else %}
+        <circle cx="{{ x+width/2 }}" cy="{{ 206 - 1.88*p.percent }}" r="{{ 4 if days < 90 or loop.last else 1.6 }}" fill="#08766f" stroke="white" stroke-width="1">
+          <title>{{ p.day }} · {{ p.percent }}% compliant</title>
+        </circle>
+        {% endif %}
+      {% endif %}
+      {% if loop.first or loop.index0 == days//2 or loop.last %}
+      <text x="{{ 44 if loop.first else 504 if loop.last else 274 }}" y="233" text-anchor="{{ 'start' if loop.first else 'end' if loop.last else 'middle' }}">{{ p.day }}</text>
+      {% endif %}
+    {% endfor %}
+  </svg>
+</section>
+{% endmacro %}

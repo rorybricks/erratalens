@@ -188,3 +188,13 @@ dialog.management p{margin:12px 0 20px}
 button.danger{color:#fff;background:#a42626;border-color:#a42626}
 dialog.management{position:relative;max-width:min(100%,520px);border:1px solid var(--line);border-radius:13px;color:inherit}
 .management>code{user-select:all}
+
+/* Patch SLAs */
+.sections{flex-wrap:wrap}
+.policy summary,summary.panel-title{cursor:pointer;font-weight:650}
+.policy summary .badge{margin-left:8px}
+.policy label{flex:1 1 105px;font-size:13px}
+.sla-environments table{min-width:420px;margin-top:16px}
+.sla-environments th,.sla-environments td{padding:10px 7px}
+.sla-environments td:first-child,#deadlines td{overflow-wrap:anywhere}
+#deadlines td small{display:block;max-width:175px}

@@ -157,6 +157,83 @@ class AppTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         return list(csv.DictReader(io.StringIO(response.get_data(as_text=True))))
 
+    def sla_view(self, **filters):
+        from sla import dashboard
+        with connect(self.path) as db:
+            return dashboard(db, filters, self.clock, 24)
+
+    def test_sla_policy_and_access(self):
+        self.assertEqual(self.client.get("/sla").status_code, 401)
+        self.assertEqual(self.client.get("/sla?days=8", headers=self.admin).status_code, 400)
+        self.assertEqual(self.client.post("/sla", headers=self.admin).status_code, 403)
+        html = self.client.get("/sla", headers=self.admin).get_data(as_text=True)
+        token = re.search(r'name="token" value="([^"]+)"', html)[1]
+        defaults = dict(Critical=7, Important=14, Moderate=30, Low=90)
+        self.assertEqual(self.sla_view()["policy"], defaults)
+        for value in ("0", "-1", "1.5", "3651", ""):
+            fields = dict(defaults, Critical=1, Low=value, token=token)
+            self.assertEqual(self.client.post("/sla", headers=self.admin, data=fields).status_code, 400)
+            self.assertEqual(self.sla_view()["policy"], defaults)
+        fields = dict(defaults, Important=2, token=token)
+        self.assertEqual(self.client.post("/sla", headers=self.admin, data=fields).status_code, 303)
+        self.assertEqual(self.sla_view()["policy"]["Important"], 2)
+        self.app.config["DEMO"] = True
+        self.assertEqual(self.client.post("/sla", data=fields).status_code, 403)
+        self.assertNotIn(b"Save fleet policy", self.client.get("/sla").data)
+
+    def test_sla_deadline_boundaries_and_resolution(self):
+        start = self.clock
+        self.assertEqual(self.send().status_code, 201)
+        self.assertEqual(self.sla_view()["today"]["percent"], 100)
+        self.assertEqual(self.sla_view()["tasks"][0]["status"], "On track")
+        for day, expected in ((11, "Due soon"), (14, "Overdue")):
+            self.clock = start + timedelta(days=day)
+            self.assertEqual(self.send(dict(self.raw, report_id=str(day), observed_at=stamp(self.clock))).status_code, 201)
+            view = self.sla_view(days="7")
+            self.assertEqual(len(view["tasks"]), 1)
+            self.assertEqual(view["oldest"]["status"], expected)
+            self.assertEqual(view["oldest"]["deadline"], start + timedelta(days=14))
+        self.assertEqual(view["today"]["overdue"], 1)
+        self.assertEqual(view["series"][-4]["within"], 1)
+        self.assertEqual(view["series"][-2]["unknown"], 1)
+        self.assertIn(b"Oldest outstanding advisory", self.client.get("/sla", headers=self.admin).data)
+        self.assertEqual(self.send(self.next(advisories=[])).status_code, 201)
+        self.assertIsNone(self.sla_view()["oldest"])
+        self.assertEqual(self.sla_view()["today"]["within"], 1)
+        self.assertEqual(self.send(self.next(os_version="9")).status_code, 201)
+        self.assertEqual(self.sla_view()["oldest"]["status"], "On track")
+
+    def test_sla_uncertainty_and_overdue_priority(self):
+        self.assertEqual(self.sla_view()["today"]["unknown"], 1)
+        self.assertEqual(self.send().status_code, 201)
+        self.clock += timedelta(days=15)
+        self.assertEqual(self.sla_view()["today"]["unknown"], 1)
+        self.assertEqual(self.sla_view()["tasks"], [])
+        unrated = dict(id="OTHER", severity="Unknown", packages=[], cves=[])
+        self.assertEqual(self.send(self.next(advisories=[unrated])).status_code, 201)
+        self.assertEqual(self.sla_view()["today"]["unknown"], 1)
+        self.assertEqual(self.send(self.next(advisories=[unrated, *self.raw["advisories"]])).status_code, 201)
+        self.assertEqual(self.sla_view()["today"]["overdue"], 1)
+        for status in ("partial", "failed"):
+            self.assertEqual(self.send(self.next(status=status, repos=[], advisories=[])).status_code, 201)
+            self.assertEqual(self.sla_view()["today"]["unknown"], 1)
+            self.assertEqual(self.sla_view()["tasks"], [])
+
+    def test_sla_environment_and_archive_history(self):
+        self.assertEqual(self.send().status_code, 201)
+        with connect(self.path) as db:
+            db.execute("INSERT INTO hosts VALUES (?,?,?,?,?)", ("other", "Other", "[]", None, stamp(self.clock)))
+            db.executemany("INSERT INTO host_tags VALUES (?,?,?)",
+                           [("lab", "Ops", "Production"), ("other", "Ops", "Production")])
+        self.assertEqual(self.sla_view(team="Ops")["environments"]["Production"]["percent"], 50)
+        self.assertIsNone(self.sla_view(environment="Dev")["today"]["percent"])
+        self.clock += timedelta(days=1)
+        self.assertEqual(self.management_post("/hosts/lab/archive").status_code, 303)
+        view = self.sla_view(environment="Production")
+        self.assertEqual(view["series"][-2]["within"], 1)
+        self.assertEqual(view["today"]["total"], 1)
+        self.assertEqual(view["today"]["percent"], 0)
+
     def test_history_access_period_and_registration(self):
         for endpoint in ("/history", "/history.csv"):
             self.assertEqual(self.client.get(endpoint).status_code, 401)

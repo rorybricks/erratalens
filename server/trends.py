@@ -16,7 +16,7 @@ def compliance(status, stale, pending):
     return "Pending" if pending else "Compliant"
 
 
-def history(db, args, current, stale_hours):
+def snapshots(db, args, current, stale_hours, *, include_findings=False):
     window = args.get("days", "30")
     if window not in {str(n) for n in RANGES}:
         abort(400, "Choose 7, 30 or 90 days")
@@ -31,16 +31,18 @@ def history(db, args, current, stale_hours):
     for offset in reversed(range(days)):
         end = midnight - timedelta(days=offset - 1, microseconds=1) if offset else current
         key = end.isoformat(timespec="microseconds")
-        points[key] = dict(day=key[:10], total=0, Compliant=0, Pending=0, Unknown=0)
+        points[key] = dict(day=key[:10], total=0)
         params.extend([key, (end - timedelta(hours=stale_hours)).isoformat(timespec="microseconds")])
 
     # The receipt window excludes reports that were unavailable then, and
     # those already stale. Keep a host in the denominator even without a match.
     values = ",".join(["(?,?)"] * days)
+    fields = ("h.id, h.label, t.environment, r.payload" if include_findings else
+              "CASE WHEN r.status='complete' THEN json_array_length(r.payload,'$.advisories') END AS pending")
     query = f"""
         WITH days(at, cutoff) AS (VALUES {values})
         SELECT d.at, r.status, r.observed < d.cutoff AS stale,
-               CASE WHEN r.status='complete' THEN json_array_length(r.payload,'$.advisories') END AS pending
+               {fields}
         FROM days d JOIN hosts h ON h.registered <= d.at
         AND NOT EXISTS (SELECT 1 FROM host_archives a WHERE a.host_id=h.id
                         AND a.archived <= d.at AND (a.restored IS NULL OR a.restored > d.at))
@@ -51,7 +53,16 @@ def history(db, args, current, stale_hours):
         WHERE (? IS NULL OR t.team=?) AND (? IS NULL OR t.environment=?)"""
     for key in ("team", "environment"):
         params.extend([filters.get(key)] * 2)
-    for row in db.execute(query, params):
+    view = dict(days=days, ranges=RANGES, filters=filters, options=options,
+                generated=current.strftime("%Y-%m-%d %H:%M"))
+    return view, points, db.execute(query, params)
+
+
+def history(db, args, current, stale_hours):
+    view, points, rows = snapshots(db, args, current, stale_hours)
+    for point in points.values():
+        point.update(Compliant=0, Pending=0, Unknown=0)
+    for row in rows:
         point = points[row["at"]]
         point["total"] += 1
         point[compliance(row["status"], row["stale"], row["pending"])] += 1
@@ -61,8 +72,7 @@ def history(db, args, current, stale_hours):
         n = point["total"]
         point["percent"] = round(100 * point["Compliant"] / n) if n else None
     return dict(series=series, today=series[-1], peak=max(p["total"] for p in series),
-                days=days, ranges=RANGES, filters=filters, options=options,
-                generated=current.strftime("%Y-%m-%d %H:%M"))
+                **view)
 
 
 def export_csv(view):

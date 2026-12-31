@@ -16,6 +16,10 @@ Open **History** to [track compliance](server/README.md#compliance-history) over
 
 [![Thirty days of demo compliance rates and daily counts of compliant, pending and unknown hosts](docs/screenshots/history.png)](docs/screenshots/history.png)
 
+Open **[Patch SLAs](server/README.md#patch-slas)** to set remediation deadlines by severity, identify overdue hosts and compare SLA compliance across environments.
+
+[![Patch SLAs with a daily trend, environment comparison and upcoming deadlines](docs/screenshots/sla.png)](docs/screenshots/sla.png)
+
 Select a host to inspect its inventory and pending advisories. Click either screenshot to view it at full size.
 
 | Host overview | Pending advisories |

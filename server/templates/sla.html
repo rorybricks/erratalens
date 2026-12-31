@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% from "chart.html" import chart with context %}
+{% block title %}Patch SLAs · ErrataLens{% endblock %}
+{% block footer %}Hosts with pending updates can still be within SLA. Fleet compliance requires zero pending security advisories.{% endblock %}
+{% block content %}
+<div class="row heading">
+  <div><h1>Patch SLAs</h1><p>Remediation deadlines · As of {{ generated }} UTC</p></div>
+  <a class="button" href="#deadlines">View deadlines</a>
+</div>
+{% if request.args.get('saved') == '1' %}<p role="status" class="badge good">Fleet policy saved</p>{% endif %}
+<details class="panel management policy">
+  <summary>Fleet policy {% for severity, n in policy.items() %} <span class="badge muted">{{ severity }} · {{ n }} days</span>{% endfor %}</summary>
+  <p>Deadlines start at the first complete observation of each advisory on a host and OS version. The current policy and host tags apply to all days shown.</p>
+  {% if not demo %}
+  <form method="post" class="host-actions" action="{{ url_for('patch_sla', days=days, **filters) }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    {% for severity, n in policy.items() %}
+    <label>{{ severity }} (days)<input type="number" min="1" max="3650" required name="{{ severity }}" value="{{ n }}"></label>
+    {% endfor %}
+    <button>Save fleet policy</button>
+  </form>
+  {% endif %}
+</details>
+{% include "snapshot_filters.html" %}
+<div class="metrics host-metrics">
+  <div><small>Within SLA</small><strong>{{ today.percent ~ '%' if today.total else '—' }}</strong><span>{{ today.within }} of {{ today.total }} hosts</span></div>
+  <div><small>Overdue hosts</small><strong>{{ today.overdue }}</strong><span>At least one missed deadline</span></div>
+  <div><small>Due soon</small><strong>{{ soon }}</strong><span>Advisories due within 72 hours</span></div>
+  <div><small>Unknown</small><strong>{{ today.unknown }}</strong><span>Missing, stale, incomplete or unrated</span></div>
+</div>
+<div class="trend-charts">
+  {{ chart(false, true) }}
+  <section class="card sla-environments">
+    <h2>By environment</h2>
+    {% if environments %}
+    <div class="scroll"><table>
+      <thead><tr><th>Environment</th><th>Hosts</th><th>Overdue</th><th>Unknown</th><th>Within SLA</th></tr></thead>
+      <tbody>{% for name, group in environments|dictsort %}
+      <tr><td>{{ name or 'Untagged' }}</td><td>{{ group.total }}</td><td>{{ group.overdue }}</td><td>{{ group.unknown }}</td><td><b>{{ group.percent }}%</b></td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+    {% else %}<p>No active hosts in scope.</p>{% endif %}
+    <p class="snapshot">A host is within SLA when its latest check is fresh and complete and every outstanding advisory has time remaining. Unknown hosts stay in the denominator.</p>
+  </section>
+</div>
+<section class="panel" id="deadlines">
+  <div class="panel-title"><h2>Advisory deadlines · {{ tasks|length }}</h2>
+    {% if oldest %}<p>Oldest outstanding advisory · <b>{{ oldest.advisory }}</b> on <a href="{{ url_for('host_detail', host_id=oldest.host) }}">{{ oldest.label }}</a> since {{ oldest.seen[:10] }}</p>{% endif %}
+    <p>Only fresh, complete checks are shown. Unknown severity has no deadline.</p>
+  </div>
+  {% if tasks %}
+  <div class="scroll"><table>
+    <thead><tr><th>Status</th><th>Due UTC</th><th>Host</th><th>Environment</th><th>Advisory</th><th>Severity</th><th>First seen UTC</th></tr></thead>
+    <tbody>{% for task in tasks %}
+    <tr>
+      <td><span class="badge {{ {'Overdue':'danger', 'Due soon':'warn', 'On track':'good', 'Unrated':'muted'}[task.status] }}">{{ task.status }}</span></td>
+      <td>{{ task.deadline.strftime('%Y-%m-%d %H:%M') if task.deadline else '—' }}</td>
+      <td><a class="host" href="{{ url_for('host_detail', host_id=task.host) }}">{{ task.label }}</a><small>{{ task.host }}</small></td>
+      <td>{{ task.environment or 'Untagged' }}</td>
+      <td><a href="{{ url_for('advisory_explorer', q=task.advisory) }}">{{ task.advisory }}</a></td>
+      <td>{{ task.severity }}</td><td>{{ task.seen[:16]|replace('T',' ') if task.seen else '—' }}</td>
+    </tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<div class="empty">No outstanding advisories from fresh, complete checks.</div>{% endif %}
+</section>
+<details class="panel">
+  <summary class="panel-title">Daily breakdown</summary>
+  <div class="scroll"><table>
+    <thead><tr><th>Date UTC</th><th>Hosts</th><th>Within SLA</th><th>Overdue</th><th>Unknown</th><th>Compliance</th></tr></thead>
+    <tbody>{% for p in series|reverse %}
+      <tr><td>{{ p.day }}</td><td>{{ p.total }}</td><td>{{ p.within }}</td><td>{{ p.overdue }}</td><td>{{ p.unknown }}</td><td>{{ p.percent ~ '%' if p.total else '—' }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</details>
+{% endblock %}
