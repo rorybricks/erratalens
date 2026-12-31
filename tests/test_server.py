@@ -153,6 +153,35 @@ class AppTests(unittest.TestCase):
         export = self.client.get("/reports/csv?environment=Production", headers=self.admin)
         self.assertIn(b"'=1+2", export.data)
 
+    def test_host_inventory_and_legacy_reports(self):
+        facts = dict(cpu_count=4, hostname="db.example.org", addresses=["192.0.2.7"],
+                     uptime_seconds=90000, memory_bytes=8*2**30, root_disk={"used": 5, "total": 10},
+                     selinux="Enforcing", latest_kernel="new", last_upgrade=int(self.clock.timestamp())-172800)
+        self.assertEqual(self.send(dict(self.raw, inventory=facts)).status_code, 201)
+        page = self.client.get("/hosts/lab", headers=self.admin)
+        for text in (b"192.0.2.7", b"db.example.org", b"8.0 GiB", b"Enforcing", b"Different",
+                     b"2 days", b"1d 1h 0m", b"2035-05-31"):
+            self.assertIn(text, page.data)
+        self.send(self.next(status="partial", advisories=[]))
+        page = self.client.get("/hosts/lab", headers=self.admin)
+        self.assertNotIn(b"db.example.org", page.data)
+        self.assertIn(b"ALSA:DEMO-1", page.data)
+        self.assertRegex(page.text, r"<td>partial</td>\s*<td>Unknown</td>")
+
+    def test_inventory_rejects_unknown_and_invalid_fields(self):
+        for facts in ({"serial": "abc"}, {"cpu_count": True}, {"cpu_count": -1},
+                      {"root_disk": {"total": 5, "used": 10}}, {"addresses": ["not-an-ip"]},
+                      {"selinux": "yes"}, {"latest_kernel": ["bad"]}, None):
+            self.assertEqual(self.send(dict(self.raw, inventory=facts)).status_code, 400)
+        self.assertEqual(self.state()["status"], "never")
+
+    def test_lifecycle_warning_boundaries(self):
+        self.send(dict(self.raw, os_version="8.10"))
+        self.clock = datetime(2029, 4, 1, tzinfo=timezone.utc)
+        self.assertEqual(self.state()["inventory"]["lifecycle"]["status"], "Ending soon")
+        self.clock = datetime(2029, 6, 1, tzinfo=timezone.utc)
+        self.assertEqual(self.state()["inventory"]["lifecycle"]["status"], "Ended")
+
     def test_collection_methods_and_history(self):
         self.assertEqual(self.state()["method"], "Unknown")
         self.assertEqual(self.send(dict(self.raw, collection_method="invalid")).status_code, 400)

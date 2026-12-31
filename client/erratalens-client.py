@@ -2,6 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """Read-only ErrataLens collector. DNF4 adapter is deliberately fail-closed."""
 import argparse
+from contextlib import closing
+import ipaddress
+import shutil
+import sqlite3
 import bz2
 import configparser
 import datetime
@@ -176,7 +180,87 @@ def reboot_hint():
     return {}
 
 
-def build_report(host_id,repos,checker=check_repo):
+def last_upgrade(path="/var/lib/dnf/history.sqlite"):
+    """DNF4 history: successful transaction and item, action 6 = Upgrade."""
+    with closing(sqlite3.connect("file:" + path + "?mode=ro", uri=True, timeout=1)) as db:
+        return db.execute("""
+            SELECT max(t.dt_end) FROM trans t JOIN trans_item i ON t.id=i.trans_id
+            JOIN rpm r ON r.item_id=i.item_id
+            WHERE t.state=1 AND i.state=1 AND i.action=6 AND t.dt_end>0
+        """).fetchone()[0]
+
+
+def latest_kernel():
+    # Let DNF compare RPM versions. Lexical ordering misorders kernel releases.
+    rows = command(["dnf", "-q", "--cacheonly", "--disablerepo=*", "repoquery",
+                    "--installed", "--latest-limit=1", "--arch=" + platform.machine(),
+                    "--qf", "%{version}-%{release}.%{arch}", "kernel-core"]).stdout.splitlines()
+    if len(rows) == 1 and REPO.fullmatch(rows[0]):
+        return rows[0]
+
+
+def network_addresses():
+    interfaces = json.loads(command(["ip", "-j", "address", "show", "scope", "global"]).stdout)
+    addresses = set()
+    for interface in interfaces:
+        for entry in interface.get("addr_info", []):
+            if entry.get("scope") == "global":
+                address = ipaddress.ip_address(entry["local"])
+                if not (address.is_loopback or address.is_link_local or address.is_multicast or address.is_unspecified):
+                    addresses.add(str(address))
+    return sorted(addresses)[:32]
+
+
+def virtualization():
+    try:
+        value = command(["systemd-detect-virt"]).stdout.strip()
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode == 1 and (exc.stdout or "").strip() == "none":
+            return "none"
+        raise
+    if REPO.fullmatch(value):
+        return value
+
+
+def inventory(include_network=False):
+    """Probe independently so unavailable tools never affect advisory coverage."""
+    data = {"collector_version": VERSION}
+
+    def probe(key, read):
+        try:
+            value = read()
+        except (OSError, ValueError, IndexError, KeyError, TypeError, AttributeError, OverflowError,
+                subprocess.SubprocessError, sqlite3.Error):
+            return
+        if value is not None:
+            data[key] = value
+
+    def memory():
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemTotal:"):
+                return int(line.split()[1]) * 1024
+
+    def disk():
+        usage = shutil.disk_usage("/")
+        return {"used": usage.used, "total": usage.total}
+
+    probe("cpu_count", os.cpu_count)
+    probe("memory_bytes", memory)
+    probe("root_disk", disk)
+    probe("uptime_seconds", lambda: int(float(Path("/proc/uptime").read_text().split()[0])))
+    probe("virtualization", virtualization)
+    probe("selinux", lambda: {"Enforcing": "Enforcing", "Permissive": "Permissive",
+                             "Disabled": "Disabled"}[command(["getenforce"]).stdout.strip()])
+    probe("latest_kernel", latest_kernel)
+    probe("last_upgrade", last_upgrade)
+    probe("package_count", lambda: command(["rpm", "-qa", "--qf", "1\\n"]).stdout.count("1"))
+    if include_network:
+        probe("hostname", lambda: platform.node()[:253] or None)
+        probe("addresses", network_addresses)
+    return data
+
+
+def build_report(host_id, repos, checker=check_repo, *, collect_inventory=True, include_network=False):
     repos=valid_repos(repos)
     info=os_info()
     coverage=[]; findings=[]
@@ -202,6 +286,7 @@ def build_report(host_id,repos,checker=check_repo):
                 observed_at=timestamp(),os_id=info.get("ID","unknown"),
                 os_version=info.get("VERSION_ID","unknown"),arch=platform.machine(),
                 running_kernel=platform.release(),status=status,repos=coverage,
+                **({"inventory": inventory(include_network)} if collect_inventory else {}),
                 **(reboot_hint() if supported else {}),
                 advisories=[dict(row,packages=sorted(row["packages"]),cves=sorted(row["cves"])) for _,row in sorted(merged.items())])
 
@@ -279,8 +364,8 @@ def register_once(path, base, token_path):
         return state
 
 
-def upload(state,checker=check_repo):
-    payload=build_report(state["system_id"],state["required_repos"],checker)
+def upload(state,checker=check_repo, **options):
+    payload=build_report(state["system_id"],state["required_repos"],checker, **options)
     result=request(state["server"],"/api/v1/reports",payload,state["token"])
     if result.get("status") not in ("complete","partial","failed","duplicate"):
         raise ValueError("Unexpected upload response")
@@ -307,16 +392,18 @@ def main():
         if path.exists(): path.unlink()
         print("Local registration removed. Administrator must revoke the server token separately.")
         return
+    cfg=configparser.ConfigParser(interpolation=None)
+    cfg.read(args.config)
+    options = dict(collect_inventory=cfg.getboolean("inventory", "enabled", fallback=True),
+                   include_network=cfg.getboolean("inventory", "include_network", fallback=False))
     if args.json:
         repos=args.repo or state.get("required_repos") or default_repos(os_info(), platform.machine())
-        report=build_report(state.get("system_id","local-preview"),repos)
+        report=build_report(state.get("system_id","local-preview"),repos, **options)
         # The local preview has a stable key. The upload API accepts only booleans.
         report.setdefault("reboot_required", None)
         # Full RPM inventory is for local inspection only, never sent to server.
         print(json.dumps({"report":report,"local_installed_packages":installed_packages()},indent=2))
         return
-    cfg=configparser.ConfigParser(interpolation=None)
-    cfg.read(args.config)
     base=cfg.get("server","url")
     if args.register or not registered:
         state = register_once(path, base, Path(cfg.get("server", "registration_token_file")))
@@ -325,7 +412,7 @@ def main():
             return
     if not state or state["server"] != base:
         raise ValueError("Register with configured server first")
-    payload,status=upload(state)
+    payload,status=upload(state, **options)
     state["last_upload"]=payload["observed_at"]
     state["last_report_status"]=status
     save(path,state)

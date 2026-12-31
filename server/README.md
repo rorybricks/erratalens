@@ -91,3 +91,18 @@ per host and advisory. The separate reboot hint does not affect compliance.
 Upgrade the server before installing the updated client. Older servers
 reject the optional reboot field. Existing clients continue to work and
 show unknown reboot status.
+
+## Host details
+
+Select a host to review the Overview, Advisories, Packages, Repositories
+and History tabs. Older clients remain supported. Missing facts display
+as unknown. The Packages tab uses affected packages from the last complete
+advisory snapshot. It also shows the installed package count when available.
+
+Patch age measures days since the most recent successful DNF4 upgrade at
+the time of collection. It does not establish when a security fix was applied.
+The lifecycle warning starts 180 days before standard major-version
+maintenance ends. Dates for [AlmaLinux](https://wiki.almalinux.org/release-notes/)
+and [RHEL](https://access.redhat.com/support/policy/updates/errata) 8, 9 and 10
+are maintained in `server/inventory.py`. Minor release support, subscriptions
+and extended support contracts are outside this calculation.

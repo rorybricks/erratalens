@@ -1,6 +1,6 @@
 Name: erratalens-client
 Version: 0.1.0
-Release: 4%{?dist}
+Release: 5%{?dist}
 Summary: ErrataLens inventory agent
 License: Apache-2.0
 Source0: %{name}-%{version}.tar.gz

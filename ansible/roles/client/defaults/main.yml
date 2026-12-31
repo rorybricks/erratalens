@@ -2,3 +2,5 @@
 erratalens_repo_url: https://rorybricks.github.io/erratalens/el9
 erratalens_repos: [baseos, appstream, extras]
 erratalens_package_state: present
+erratalens_collect_inventory: true
+erratalens_include_network: false

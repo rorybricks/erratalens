@@ -91,6 +91,10 @@
       url = {{ erratalens_server_url }}
       registration_token_file = /etc/erratalens/registration.token
 
+      [inventory]
+      enabled = {{ erratalens_collect_inventory | bool | lower }}
+      include_network = {{ erratalens_include_network | bool | lower }}
+
 - name: Register new clients
   when: not erratalens_state.stat.exists
   block:
