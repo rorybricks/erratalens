@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: Apache-2.0
-"""Read-only ErrataLens collector. DNF4, Zypper and APT adapters."""
+"""Read-only ErrataLens collector. DNF4/5, Zypper and APT adapters."""
 import argparse
 from email.utils import parsedate_to_datetime
 from contextlib import closing
@@ -63,11 +63,37 @@ def parse_listing(output):
         match = ROW.fullmatch(line.strip())
         if not match:
             raise ValueError("Unexpected DNF advisory output")
-        aid, severity, package = match.groups()
-        entry = found.setdefault(aid, {"id":aid,"severity":severity,"packages":set(),"cves":set()})
-        if entry["severity"] != severity:
-            raise ValueError("Conflicting advisory severity")
-        entry["packages"].add(package)
+        add_advisory(found, *match.groups())
+    return found
+
+
+def add_advisory(found, aid, severity, package):
+    entry = found.setdefault(aid, {"id":aid,"severity":severity,"packages":set(),"cves":set()})
+    if entry["severity"] != severity:
+        raise ValueError("Conflicting advisory severity")
+    entry["packages"].add(package)
+
+
+def parse_dnf5(output):
+    """Validate DNF5 advisory list JSON before sharing the DNF4 grouping rules."""
+    rows = json.loads(output)
+    if not isinstance(rows, list):
+        raise ValueError("Unexpected DNF5 response")
+    found = {}
+    for row in rows:
+        if not isinstance(row, dict) or row.get("type") != "security":
+            raise ValueError("Unexpected DNF5 advisory")
+        aid, package, severity = row.get("name"), row.get("nevra"), row.get("severity")
+        if (not isinstance(aid, str) or not REPO.fullmatch(aid)
+                or not isinstance(package, str) or not re.fullmatch(r"\S+", package)
+                or not isinstance(severity, str)):
+            raise ValueError("Invalid DNF5 advisory")
+        if severity in ("", "None"):
+            severity = "Unknown"
+        severity = severity.capitalize()
+        if severity not in ("Critical", "Important", "Moderate", "Low", "Unknown"):
+            raise ValueError("Unexpected DNF5 severity")
+        add_advisory(found, aid, severity, package)
     return found
 
 
@@ -102,10 +128,19 @@ def verify_metadata(cache):
     if raw_hash.hexdigest().lower()!=checksum.text.strip().lower():
         raise ValueError("Updateinfo checksum mismatch")
     opener = {".gz":gzip.open,".bz2":bz2.open,".xz":lzma.open,".xml":open}.get(path.suffix)
-    if opener is None:
+    if path.suffix == ".zst":
+        with subprocess.Popen(["zstd", "-qdc", "--", str(path)], stdout=subprocess.PIPE) as proc:
+            try:
+                data_bytes = proc.stdout.read(LIMIT+1)
+            finally:
+                proc.stdout.close()
+            if proc.wait(timeout=30):
+                raise ValueError("Cannot decompress updateinfo")
+    elif opener:
+        with opener(path,"rb") as stream:
+            data_bytes = stream.read(LIMIT+1)
+    else:
         raise ValueError("Unsupported updateinfo compression")
-    with opener(path,"rb") as stream:
-        data_bytes = stream.read(LIMIT+1)
     if len(data_bytes)>LIMIT:
         raise ValueError("Updateinfo metadata exceeds limit")
     root = ET.fromstring(data_bytes)
@@ -116,13 +151,21 @@ def verify_metadata(cache):
         if tag(update)!="update": continue
         aid = next((e.text for e in update if tag(e)=="id"),None)
         if not aid: continue
-        cves = {e.attrib["id"] for e in update.iter() if tag(e)=="reference" and e.attrib.get("type","").lower()=="cve" and CVE.fullmatch(e.attrib.get("id",""))}
-        refs.setdefault(aid,set()).update(cves)
+        cves = refs.setdefault(aid, set())
+        for ref in update.iter():
+            if tag(ref) != "reference":
+                continue
+            kind = ref.get("type", "").lower()
+            if kind == "cve" and CVE.fullmatch(ref.get("id", "")):
+                cves.add(ref.get("id"))
+            elif kind == "bugzilla" and aid.startswith("FEDORA-"):
+                # Bodhi often identifies a CVE only in the linked bug title.
+                cves.update(re.findall(r"\bCVE-[0-9]{4}-[0-9]{4,}\b", ref.get("title", "")))
     return refs
 
 
-def check_repo(repo, runner=command):
-    """Run DNF4 for one explicit repo with a fresh private cache; errors are not empty results."""
+def check_repo(repo, runner=command, *, dnf5=False):
+    """Run DNF for one explicit repo with a fresh private cache; errors are not empty results."""
     if not REPO.fullmatch(repo):
         raise ValueError("Invalid repository ID")
     with tempfile.TemporaryDirectory(prefix="erratalens-dnf-") as directory:
@@ -131,6 +174,11 @@ def check_repo(repo, runner=command):
               "--setopt=cachedir="+str(cache),"--disablerepo=*","--enablerepo="+repo,
               "--setopt="+repo+".skip_if_unavailable=False",
               "updateinfo","list","--security","--available"]
+        if dnf5:
+            args = ["dnf5", "-q", "--refresh", "--repo=" + repo,
+                    "--setopt=system_cachedir=" + str(cache), "--setopt=cachedir=" + str(cache),
+                    "--setopt=zchunk=False", "--setopt=" + repo + ".skip_if_unavailable=False",
+                    "advisory", "list", "--security", "--available", "--json"]
         try:
             result=runner(args)
             # Quiet mode should emit only rows on stdout. Unexpected warnings can
@@ -140,7 +188,7 @@ def check_repo(repo, runner=command):
             refs=verify_metadata(cache)
             if refs is None:
                 return "no_advisory_metadata", []
-            found=parse_listing(result.stdout)
+            found=parse_dnf5(result.stdout) if dnf5 else parse_listing(result.stdout)
             for aid,item in found.items():
                 if aid not in refs:
                     raise ValueError("Listed advisory missing from checked metadata")
@@ -527,6 +575,10 @@ def default_repos(info, arch):
         raise ValueError("Specify SLES update aliases with --repo (see zypper lr -E)")
     if info.get("ID") in APT_SUITES:
         return [info["ID"] + "-security"]
+    if info.get("ID") == "fedora":
+        return ["updates"]
+    if info.get("ID") in ("rocky", "centos"):
+        return ["baseos", "appstream"]
     if info.get("ID") == "rhel":
         major = info.get("VERSION_ID", "").split(".")[0]
         return ["rhel-"+major+"-for-"+arch+"-"+name+"-rpms" for name in ("baseos", "appstream")]
@@ -593,7 +645,7 @@ def virtualization():
         return value
 
 
-def inventory(include_network=False, apt_based=False, zypp=False):
+def inventory(include_network=False, apt_based=False, zypp=False, dnf5=False):
     """Probe independently so unavailable tools never affect advisory coverage."""
     data = {"collector_version": VERSION}
 
@@ -629,7 +681,8 @@ def inventory(include_network=False, apt_based=False, zypp=False):
     else:
         if not zypp:
             probe("latest_kernel", latest_kernel)
-            probe("last_upgrade", last_upgrade)
+            if not dnf5:
+                probe("last_upgrade", last_upgrade)
         probe("package_count", lambda: command(["rpm", "-qa", "--qf", "1\\n"]).stdout.count("1"))
     if include_network:
         probe("hostname", lambda: platform.node()[:253] or None)
@@ -637,13 +690,15 @@ def inventory(include_network=False, apt_based=False, zypp=False):
     return data
 
 
-def build_report(host_id, repos, checker=check_repo, *, collect_inventory=True, include_network=False, vendor_advisories=True):
+def build_report(host_id, repos, checker=None, *, collect_inventory=True, include_network=False, vendor_advisories=True):
     repos=valid_repos(repos)
     info=os_info()
     coverage=[]; findings=[]
-    # RHEL and AlmaLinux share the DNF4 advisory adapter.
-    supported = info.get("ID") in ("almalinux", "rhel") and info.get("VERSION_ID","").split(".")[0] in ("8","9","10")
     distro = info.get("ID")
+    major = info.get("VERSION_ID", "").split(".")[0]
+    fedora = distro == "fedora" and bool(re.fullmatch(r"[0-9]{2}", major)) and int(major) >= 42
+    supported = (fedora or (distro in ("almalinux", "rhel", "rocky") and major in ("8", "9", "10"))
+                 or (distro == "centos" and major in ("9", "10")))
     zypp = distro in SUSE_IDS and info.get("VERSION_ID", "").split(".")[0] in ("15", "16")
     suite = APT_SUITES.get(distro, {}).get(info.get("VERSION_ID"))
     for repo in repos:
@@ -651,8 +706,10 @@ def build_report(host_id, repos, checker=check_repo, *, collect_inventory=True, 
             state, rows = check_zypp(repo)
         elif suite:
             state, rows = check_apt(repo, distro, suite, vendor_advisories)
+        elif supported:
+            state, rows = checker(repo) if checker else check_repo(repo, dnf5=fedora)
         else:
-            state, rows = checker(repo) if supported else ("failed", [])
+            state, rows = "failed", []
         coverage.append({"id":repo,"state":state})
         findings.extend(rows)
     fresh=sum(r["state"]=="fresh" for r in coverage)
@@ -671,7 +728,7 @@ def build_report(host_id, repos, checker=check_repo, *, collect_inventory=True, 
                 observed_at=timestamp(),os_id=info.get("ID","unknown"),
                 os_version=info.get("VERSION_ID","unknown"),arch=platform.machine(),
                 running_kernel=platform.release(),status=status,repos=coverage,
-                **({"inventory": inventory(include_network, distro in APT_SUITES, zypp)} if collect_inventory else {}),
+                **({"inventory": inventory(include_network, distro in APT_SUITES, zypp, fedora)} if collect_inventory else {}),
                 **(reboot_hint() if supported else {}),
                 **(zypp_reboot() if zypp else {}),
                 **({"reboot_required": True} if suite and Path("/run/reboot-required").is_file() else {}),

@@ -35,6 +35,10 @@ def record_history(db, report):
 def vendor_link(distro, version, aid):
     if distro == "debian" and re.fullmatch(r"(?:DSA|DLA)-[0-9]+-[0-9]+", aid):
         return "https://security-tracker.debian.org/tracker/" + aid
+    if distro == "fedora" and re.fullmatch(r"FEDORA-[0-9]{4}-[a-f0-9]{10}", aid):
+        return "https://bodhi.fedoraproject.org/updates/" + aid
+    if distro == "rocky" and re.fullmatch(r"RLSA-[0-9]{4}:[0-9]+", aid):
+        return "https://errata.rockylinux.org/" + aid
     if distro == "rhel" and re.fullmatch(r"RHSA-[0-9]{4}:[0-9]+", aid):
         return "https://access.redhat.com/errata/" + aid
     major = version.split(".")[0]

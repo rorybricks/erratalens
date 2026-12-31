@@ -161,6 +161,11 @@ maintenance ends. Dates for [AlmaLinux](https://wiki.almalinux.org/release-notes
 and [RHEL](https://access.redhat.com/support/policy/updates/errata) 8, 9 and 10
 are maintained in `server/inventory.py`. Minor release support, subscriptions
 and extended support contracts are outside this calculation.
+[Rocky Linux](https://wiki.rockylinux.org/rocky/version/) 8–10 uses the EL
+maintenance dates. [CentOS Stream](https://www.centos.org/centos-stream/)
+9 and 10 use their shorter development windows. Fedora lifecycle dates
+are left unknown. Fedora advisories link to Bodhi and Rocky advisories
+link to the Rocky Linux errata portal.
 
 Debian hosts use the [Debian LTS end dates](https://www.debian.org/releases/)
 for 12 and 13. LTS applies to selected architectures and packages only.

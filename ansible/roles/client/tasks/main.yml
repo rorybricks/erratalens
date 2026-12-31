@@ -4,6 +4,8 @@
     that:
       - >-
         (ansible_facts.os_family == 'RedHat' and ansible_facts.distribution_major_version == '9')
+        or (ansible_facts.distribution in ['Rocky', 'CentOS'] and ansible_facts.distribution_major_version == '10')
+        or (ansible_facts.distribution == 'Fedora' and ansible_facts.distribution_major_version | int >= 42)
         or (ansible_facts.distribution in ['SLES', 'SLES_SAP', 'openSUSE Leap']
             and ansible_facts.distribution_major_version in ['15','16'])
         or (ansible_facts.distribution == 'Debian' and ansible_facts.distribution_major_version in ['12','13'])
@@ -24,7 +26,7 @@
   ansible.builtin.include_tasks: suse.yml
   when: ansible_facts.os_family == 'Suse'
 
-- name: Set up signed EL9 client packages
+- name: Set up signed DNF client packages
   ansible.builtin.include_tasks: el9.yml
   when: ansible_facts.os_family == 'RedHat'
 

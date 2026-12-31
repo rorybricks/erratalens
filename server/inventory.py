@@ -8,7 +8,10 @@ MAINTENANCE_END = {"8": date(2029, 5, 31), "9": date(2032, 5, 31), "10": date(20
 DEBIAN_LTS_END = {"12": date(2028, 6, 30), "13": date(2030, 6, 30)}
 # Ubuntu distro-info-data, ubuntu.csv eol column (excludes Ubuntu Pro).
 UBUNTU_END = {"22.04": date(2027, 6, 1), "24.04": date(2029, 5, 31), "26.04": date(2031, 5, 29)}
+STREAM_END = {"9": date(2027, 5, 31), "10": date(2030, 5, 31)}
 VENDORS = {
+    "rocky": ("Rocky Linux", "https://wiki.rockylinux.org/rocky/version/"),
+    "centos": ("CentOS Stream", "https://www.centos.org/centos-stream/"),
     "ubuntu": ("Ubuntu", "https://ubuntu.com/about/release-cycle"),
     "debian": ("Debian", "https://www.debian.org/releases/"),
     "almalinux": ("AlmaLinux", "https://wiki.almalinux.org/release-notes/"),
@@ -70,6 +73,8 @@ def describe(report, observed, current):
     dates = DEBIAN_LTS_END if debian else MAINTENANCE_END
     if ubuntu:
         dates = UBUNTU_END
+    elif report.get("os_id") == "centos":
+        dates = STREAM_END
     if vendor and release in dates:
         end = dates[release]
         days = (end - current.date()).days

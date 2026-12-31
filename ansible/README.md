@@ -1,12 +1,12 @@
 # ErrataLens deployment
 
 Use an Ansible Core 2.18 controller with SSH and sudo access to a Podman 5 server
-(EL9 or Debian 13) and EL9, SLES or openSUSE Leap 15/16, Debian 12/13 or Ubuntu 22.04/24.04/26.04 LTS clients. Install the
+(EL9 or Debian 13) and Fedora 42+, Rocky Linux 9/10, CentOS Stream 9/10, EL9, SLES or openSUSE Leap 15/16, Debian 12/13 or Ubuntu 22.04/24.04/26.04 LTS clients. Install the
 collection from the CI artifact or build from the repository root.
 
 ```bash
 bash ansible/check.sh
-ansible-galaxy collection install dist/rorybricks-erratalens-0.7.0.tar.gz
+ansible-galaxy collection install dist/rorybricks-erratalens-0.8.0.tar.gz
 cp ansible/inventory.example.yml inventory.yml
 ansible-vault create credentials.yml
 ```
@@ -21,6 +21,12 @@ from `zypper lr -E` for both client and agentless roles. Leap uses the
 [client defaults](../client/README.md#sles-and-opensuse-leap). For Ansible
 Core 2.18 on SUSE 15, install Python 3.11 and set `ansible_python_interpreter`
 to `/usr/bin/python3.11` if system Python is older than 3.8.
+
+Fedora defaults to `updates`. Rocky Linux and CentOS Stream default to
+`baseos` and `appstream`. Both roles use these defaults. See the
+[CentOS Stream metadata limitation](../client/README.md#dnf).
+For Fedora use an Ansible Core version compatible with the target Python
+version and install `python3-libdnf5` for the DNF5 package module.
 
 Ubuntu defaults to `ubuntu-security`. Debian defaults to `debian-security`. AlmaLinux defaults to BaseOS, AppStream and Extras. The RHEL example
 assumes x86_64 and an active subscription.
@@ -60,7 +66,7 @@ Both client and collector roles default to `erratalens_vendor_advisories: true`.
 When APT updates are pending, managed nodes fetch [public vendor metadata](../client/README.md#apt-vendor-advisories)
 from `salsa.debian.org` or `security-metadata.canonical.com`. Set the variable
 to `false` to skip downloads and report source packages only. Upgrade the
-server first, then use collection 0.7.0. For existing installed agents set
+server first, then use collection 0.8.0. For existing installed agents set
 `erratalens_package_state: latest` to update the client.
 
 ## Agentless collection
@@ -73,7 +79,7 @@ skips that step.
 Add SSH targets to `erratalens_agentless` in your inventory. Use a stable
 inventory name for each host and configure `erratalens_repos` as for the
 client role. Keep these hosts separate from `erratalens_clients` to avoid
-duplicate registrations. Targets need Python and sudo privileges. EL targets need DNF4 and repository access. Debian and Ubuntu targets need current APT security indexes and dpkg. Schedule `apt update` separately. Only the controller needs HTTPS access to ErrataLens.
+duplicate registrations. Targets need Python and sudo privileges. EL targets need DNF4 and repository access. Fedora needs DNF5 with advisory JSON. Install `zstd` for compressed updateinfo. Debian and Ubuntu targets need current APT security indexes and dpkg. Schedule `apt update` separately. Only the controller needs HTTPS access to ErrataLens.
 
 ```bash
 # Enroll new hosts and submit their first reports

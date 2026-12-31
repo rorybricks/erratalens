@@ -152,9 +152,43 @@ Local unregister alone does not revoke credentials.
 
 To inspect locally with no server, run `sudo erratalens-client --json --repo baseos --repo appstream --repo extras` (replace IDs with the intended scope). Output includes local package inventory for review; only structured advisory reports and configured host facts are uploaded. An unsupported or unrecognized collection result never implies that the system is clean.
 
-## DNF adapter (experimental, DNF4 only)
+<a id="dnf"></a>
+## Fedora, CentOS Stream and Rocky Linux
 
-For each explicit repository, the collector uses DNF's available security advisory list, refreshes metadata in an isolated temporary cache, disables skip-if-unavailable for that repo, and checks for updateinfo metadata and its checksum. It reads matching CVE references from XML (gzip/xz/bzip2/plain XML). Unrecognized output, unsupported compression, missing metadata, warnings or errors are not complete coverage. This is deliberately conservative; repository/cache layout and DNF versions have not yet been verified on live AlmaLinux 8/9/10. Compare output to DNF on a disposable VM before enabling the timer; do not broaden coverage based on package names or unrelated upstream versions.
+| Distribution | Collector | Default repository IDs |
+| --- | --- | --- |
+| Fedora 42+ | DNF5 with advisory JSON | `updates` |
+| CentOS Stream 9 and 10 | DNF4 | `baseos`, `appstream` |
+| Rocky Linux 8, 9 and 10 | DNF4 | `baseos`, `appstream` |
+
+Use maintained releases and the [signed noarch RPM](../packaging/README.md#client-installation)
+on Fedora, Rocky Linux 9/10 and CentOS Stream 9/10. For Rocky 8 use the
+manual Python installation above. Test before enrolling.
+
+```bash
+sudo erratalens-client --json
+# Compare on Fedora
+sudo dnf5 --repo=updates advisory list --available --security --json
+# Compare on Rocky Linux or CentOS Stream
+sudo dnf --repo=baseos --repo=appstream updateinfo list --available --security
+```
+
+Enroll with the same repository IDs. Use repeated `--repo` options for a
+local preview of a custom scope. Add third-party repositories explicitly
+when they publish security advisories. Fedora release media and EL Extras
+are outside these defaults. DNF5 upgrade history is unavailable.
+Fedora CVEs come from explicit CVE references and CVE IDs in linked
+Bugzilla titles. Advisories without those references can have an empty CVE list.
+
+CentOS Stream often ships packages without updateinfo. The agent still
+reports inventory and flags each affected repository as
+`no_advisory_metadata`. Compliance remains Unknown. Use a trusted mirror
+with matching updateinfo to obtain advisory coverage. Legacy CentOS Linux
+and Fedora Rawhide are outside the supported scope.
+
+### Metadata checks
+
+For each explicit repository, the collector uses DNF's available security advisory list, refreshes metadata in an isolated temporary cache, disables skip-if-unavailable for that repo, and checks for updateinfo metadata and its checksum. It reads matching CVE references from XML (gzip/xz/bzip2/zstd/plain XML). Unrecognized output, unsupported compression, missing metadata, warnings or errors are not complete coverage. This is deliberately conservative; repository/cache layout and DNF versions have not yet been verified on live AlmaLinux 8/9/10. Compare output to DNF on a disposable VM before enabling the timer; do not broaden coverage based on package names or unrelated upstream versions.
 
 The upload exit code is 0 for successful complete reporting, 2 for incomplete/failed coverage (report still stored on the server), and 1 for configuration or transport failure.
 

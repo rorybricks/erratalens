@@ -10,6 +10,9 @@ all:
     erratalens_clients:
       hosts:
         app.example.org:
+        fedora43.example.org:
+        rocky9.example.org:
+        stream9.example.org:
         debian12.example.org:
         ubuntu24.example.org:
         leap16.example.org:
