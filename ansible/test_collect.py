@@ -27,8 +27,7 @@ def exercise(directory):
         settings = directory / "settings.json"
         state = directory / "private"
         variables = dict(erratalens_server_url=f"https://127.0.0.1:{server.server_port}",
-                         erratalens_admin_password=password, erratalens_state_dir=str(state),
-                         erratalens_repos=["synthetic"])
+                         erratalens_admin_password=password, erratalens_state_dir=str(state))
         try:
             for _ in range(2):
                 settings.write_text(json.dumps(variables))
@@ -46,6 +45,8 @@ def exercise(directory):
             for row in reports:
                 payload = json.loads(row["payload"])
                 assert payload["collection_method"] == "ansible"
+                if payload["os_id"] in ("ubuntu", "debian"):
+                    assert [repo["id"] for repo in payload["repos"]] == [payload["os_id"] + "-security"]
                 assert "cpu_count" in payload["inventory"]
                 assert "addresses" not in payload["inventory"]
                 assert "hostname" not in payload["inventory"]

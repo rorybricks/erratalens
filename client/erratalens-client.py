@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: Apache-2.0
-"""Read-only ErrataLens collector. DNF4 and Debian security index adapters."""
+"""Read-only ErrataLens collector. DNF4 and APT security index adapters."""
 import argparse
 from email.utils import parsedate_to_datetime
 from contextlib import closing
@@ -156,7 +156,10 @@ def os_info():
     return info
 
 
-DEBIAN_SUITES = {"12": "bookworm-security", "13": "trixie-security"}
+APT_SUITES = {
+    "debian": {"12": "bookworm-security", "13": "trixie-security"},
+    "ubuntu": {"22.04": "jammy-security", "24.04": "noble-security", "26.04": "resolute-security"},
+}
 
 
 def debian_packages():
@@ -192,21 +195,25 @@ def deb_records(text):
                        if not line.startswith((" ", "\t")) and ": " in line)
 
 
-def security_index(target, suite):
+def security_index(target, suite, expected):
     # Use APT's trusted local indexes only. Never refresh or change system APT state.
-    if target.get("Trusted") != "yes" or target.get("Origin") != "Debian":
+    if target.get("Trusted") != "yes" or target.get("Origin") != expected["Origin"]:
         raise ValueError("Untrusted APT index")
     prefix, marker, _ = target["Filename"].rpartition("_dists_" + suite + "_")
     if not marker:
         raise ValueError("Unexpected APT path")
     release = Path(prefix + marker + "InRelease").read_text()
     headers = next(deb_records(release.split("\n\n", 1)[1]))
-    if headers["Codename"] != suite or headers["Label"] != "Debian-Security":
+    if any(headers[key] != value for key, value in expected.items()):
         raise ValueError("Wrong suite")
     now = datetime.datetime.now(datetime.timezone.utc)
-    if parsedate_to_datetime(headers["Valid-Until"]) <= now:
+    issued = parsedate_to_datetime(headers["Date"])
+    # Ubuntu security releases normally omit Valid-Until.
+    if expected["Origin"] == "Ubuntu" and issued <= now - datetime.timedelta(days=7):
         return None
-    if parsedate_to_datetime(headers["Date"]) > now + datetime.timedelta(minutes=5):
+    if ("Valid-Until" in headers or expected["Origin"] == "Debian") and parsedate_to_datetime(headers["Valid-Until"]) <= now:
+        return None
+    if issued > now + datetime.timedelta(minutes=5):
         raise ValueError("Future APT release")
     data = command(["/usr/lib/apt/apt-helper", "cat-file", target["Filename"]]).stdout
     encoded = data.encode()
@@ -217,9 +224,15 @@ def security_index(target, suite):
     return data
 
 
-def check_debian(repo, suite):
-    if repo != "debian-security":
+def check_apt(repo, distro, suite):
+    if repo != distro + "-security":
         return "failed", []
+    if distro == "ubuntu":
+        expected = dict(Origin="Ubuntu", Label="Ubuntu", Suite=suite, Codename=suite.removesuffix("-security"))
+        prefix = "UBUNTU:"
+    else:
+        expected = dict(Origin="Debian", Label="Debian-Security", Codename=suite)
+        prefix = "DEB:"
     try:
         native = command(["dpkg", "--print-architecture"]).stdout.strip()
         installed = {(p["name"], p["arch"]): p["version"] for p in debian_packages()}
@@ -230,9 +243,9 @@ def check_debian(repo, suite):
         if targets.stderr.strip():
             return "failed", []
         for target in deb_records(targets.stdout):
-            if target.get("Codename") != suite or target.get("Label") != "Debian-Security":
+            if any(target.get(key) != value for key, value in expected.items()):
                 continue
-            data = security_index(target, suite)
+            data = security_index(target, suite, expected)
             if data is None:
                 return "stale", []
             if target["Component"] == "main" and data.strip():
@@ -243,7 +256,7 @@ def check_debian(repo, suite):
                 if old and deb_newer(version, old):
                     source = row.get("Source", name).split()[0]
                     # '+' is valid in Debian names but outside the v1 advisory ID alphabet.
-                    aid = "DEB:" + source.replace("+", "_")
+                    aid = prefix + source.replace("+", "_")
                     updates.setdefault(aid, set()).add(f"{name}:{arch}={version}")
         if not arches.issubset(covered):
             return "no_advisory_metadata", []
@@ -286,8 +299,8 @@ def debian_upgrade():
 
 
 def default_repos(info, arch):
-    if info.get("ID") == "debian":
-        return ["debian-security"]
+    if info.get("ID") in APT_SUITES:
+        return [info["ID"] + "-security"]
     if info.get("ID") == "rhel":
         major = info.get("VERSION_ID", "").split(".")[0]
         return ["rhel-"+major+"-for-"+arch+"-"+name+"-rpms" for name in ("baseos", "appstream")]
@@ -354,7 +367,7 @@ def virtualization():
         return value
 
 
-def inventory(include_network=False, debian=False):
+def inventory(include_network=False, apt_based=False):
     """Probe independently so unavailable tools never affect advisory coverage."""
     data = {"collector_version": VERSION}
 
@@ -383,7 +396,7 @@ def inventory(include_network=False, debian=False):
     probe("virtualization", virtualization)
     probe("selinux", lambda: {"Enforcing": "Enforcing", "Permissive": "Permissive",
                              "Disabled": "Disabled"}[command(["getenforce"]).stdout.strip()])
-    if debian:
+    if apt_based:
         probe("latest_kernel", lambda: debian_kernel(debian_packages()))
         probe("last_upgrade", debian_upgrade)
         probe("package_count", lambda: len(debian_packages()))
@@ -403,11 +416,11 @@ def build_report(host_id, repos, checker=check_repo, *, collect_inventory=True, 
     coverage=[]; findings=[]
     # RHEL and AlmaLinux share the DNF4 advisory adapter.
     supported = info.get("ID") in ("almalinux", "rhel") and info.get("VERSION_ID","").split(".")[0] in ("8","9","10")
-    debian = info.get("ID") == "debian"
-    suite = DEBIAN_SUITES.get(info.get("VERSION_ID")) if debian else None
+    distro = info.get("ID")
+    suite = APT_SUITES.get(distro, {}).get(info.get("VERSION_ID"))
     for repo in repos:
         if suite:
-            state, rows = check_debian(repo, suite)
+            state, rows = check_apt(repo, distro, suite)
         else:
             state, rows = checker(repo) if supported else ("failed", [])
         coverage.append({"id":repo,"state":state})
@@ -428,14 +441,14 @@ def build_report(host_id, repos, checker=check_repo, *, collect_inventory=True, 
                 observed_at=timestamp(),os_id=info.get("ID","unknown"),
                 os_version=info.get("VERSION_ID","unknown"),arch=platform.machine(),
                 running_kernel=platform.release(),status=status,repos=coverage,
-                **({"inventory": inventory(include_network, debian)} if collect_inventory else {}),
+                **({"inventory": inventory(include_network, distro in APT_SUITES)} if collect_inventory else {}),
                 **(reboot_hint() if supported else {}),
                 **({"reboot_required": True} if suite and Path("/run/reboot-required").is_file() else {}),
                 advisories=[dict(row,packages=sorted(row["packages"]),cves=sorted(row["cves"])) for _,row in sorted(merged.items())])
 
 
 def installed_packages():
-    if os_info().get("ID") == "debian":
+    if os_info().get("ID") in APT_SUITES:
         return debian_packages()
     result=command(["rpm","-qa","--qf","%{NAME}\\t%{EPOCH}\\t%{VERSION}\\t%{RELEASE}\\t%{ARCH}\\n"])
     rows=[]

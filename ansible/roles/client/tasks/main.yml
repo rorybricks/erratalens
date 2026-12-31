@@ -5,7 +5,8 @@
       - >-
         (ansible_facts.os_family == 'RedHat' and ansible_facts.distribution_major_version == '9')
         or (ansible_facts.distribution == 'Debian' and ansible_facts.distribution_major_version in ['12','13'])
-      - ansible_facts.distribution != 'Debian' or erratalens_repos == ['debian-security']
+        or (ansible_facts.distribution == 'Ubuntu' and ansible_facts.distribution_version in ['22.04','24.04','26.04'])
+      - ansible_facts.os_family != 'Debian' or erratalens_repos == [ansible_facts.distribution | lower ~ '-security']
       - erratalens_server_url is match('^https://[^/@?#\s]+$')
       - erratalens_repo_url is match('^https://[^\s]+$')
       - erratalens_signing_fingerprint is match('^[A-F0-9]{40}$')
@@ -17,9 +18,9 @@
   ansible.builtin.include_tasks: el9.yml
   when: ansible_facts.os_family == 'RedHat'
 
-- name: Set up signed Debian client packages
-  ansible.builtin.include_tasks: debian.yml
-  when: ansible_facts.distribution == 'Debian'
+- name: Set up signed APT client packages
+  ansible.builtin.include_tasks: apt.yml
+  when: ansible_facts.os_family == 'Debian'
 
 - name: Check existing registration
   ansible.builtin.stat:

@@ -2,11 +2,15 @@
 
 A scheduled, read-only Python collector. No remote command execution, patch installation or inbound network service.
 
-## Debian
+<a id="debian"></a>
 
-For Debian 12 (bookworm) and 13 (trixie), follow the [signed APT setup](../packaging/README.md#debian).
+## Debian and Ubuntu LTS
+
+For Debian 12 (bookworm), 13 (trixie), Ubuntu 22.04 (jammy), 24.04 (noble)
+or 26.04 (resolute), follow the [signed APT setup](../packaging/README.md#debian-and-ubuntu-lts).
 For a local build run `make deb` and `sudo apt install ./dist/erratalens-client_*_all.deb`.
-Configure the server URL and enroll with just `debian-security`. The package
+Configure the server URL and enroll with `ubuntu-security` on Ubuntu
+or `debian-security` on Debian. The package
 includes the same timer as EL and leaves it disabled until configured.
 
 ```bash
@@ -16,16 +20,21 @@ sudo erratalens-client --json
 
 Keep APT lists current using the system's normal refresh schedule. The client
 reads the local APT indexes and never installs updates or refreshes lists.
-It requires trusted Debian-Security metadata for the matching release, checks
+It requires trusted security archive metadata for the matching release, checks
 InRelease expiry and package-index hashes, and requires main coverage for
 each installed architecture. Missing, invalid or expired lists prevent a
-complete check. Keep signature verification enabled on your Debian sources.
+complete check. Keep signature verification enabled on your APT sources.
+
+Ubuntu checks the matching `jammy-security`, `noble-security` or
+`resolute-security` suite. Ubuntu normally omits `Valid-Until`, so the
+client marks metadata stale after seven days or at an earlier explicit
+expiry. Regular updates, proposed updates and Ubuntu Pro/ESM are excluded.
 
 An update means a version in the checked security archive exceeds the
 installed version according to dpkg. This includes held packages. It does
 not resolve APT pins or simulate installation. Findings are grouped by
-source package as `DEB:<source>` with plus signs encoded as underscores.
-These IDs are local groupings, not Debian advisory numbers. Security fixes
+source package as `UBUNTU:<source>` or `DEB:<source>` with plus signs encoded as underscores.
+These IDs describe local groups and do not identify vendor advisories. Security fixes
 available only through other archives are outside this scope.
 
 Patch age uses successfully configured upgrades in dpkg.log and dpkg.log.1.

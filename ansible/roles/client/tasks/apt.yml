@@ -42,7 +42,7 @@
     content: "deb [signed-by=/etc/apt/keyrings/erratalens.asc] {{ erratalens_repo_url }}/ ./\n"
     mode: '0644'
 
-- name: Install Debian client
+- name: Install client with APT
   ansible.builtin.apt:
     name: erratalens-client
     update_cache: true

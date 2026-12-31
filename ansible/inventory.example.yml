@@ -11,6 +11,7 @@ all:
       hosts:
         app.example.org:
         debian12.example.org:
+        ubuntu24.example.org:
         db.example.org:
           erratalens_repos:
             - rhel-9-for-x86_64-baseos-rpms

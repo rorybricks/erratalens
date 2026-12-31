@@ -9,15 +9,15 @@ trap 'rm -rf "$root"' EXIT
 mkdir -p "$root/DEBIAN" dist
 cat > "$root/DEBIAN/control" <<CONTROL
 Package: erratalens-client
-Version: $version-1
+Version: $version-2
 Section: admin
 Priority: optional
 Architecture: all
 Maintainer: ErrataLens contributors <noreply@github.com>
-Depends: python3 (>= 3.11), apt, ca-certificates, systemd
+Depends: python3 (>= 3.10), apt, ca-certificates, systemd
 Recommends: iproute2
 Description: ErrataLens security update reporting client
- Reports pending Debian security updates and optional host facts.
+ Reports pending Debian and Ubuntu security updates and optional host facts.
 CONTROL
 echo /etc/erratalens/client.conf > "$root/DEBIAN/conffiles"
 install -Dm755 client/erratalens-client.py "$root/usr/bin/erratalens-client"

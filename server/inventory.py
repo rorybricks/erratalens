@@ -6,7 +6,10 @@ from ipaddress import ip_address
 # Standard maintenance only. See the vendor links in the host view.
 MAINTENANCE_END = {"8": date(2029, 5, 31), "9": date(2032, 5, 31), "10": date(2035, 5, 31)}
 DEBIAN_LTS_END = {"12": date(2028, 6, 30), "13": date(2030, 6, 30)}
+# Ubuntu distro-info-data, ubuntu.csv eol column (excludes Ubuntu Pro).
+UBUNTU_END = {"22.04": date(2027, 6, 1), "24.04": date(2029, 5, 31), "26.04": date(2031, 5, 29)}
 VENDORS = {
+    "ubuntu": ("Ubuntu", "https://ubuntu.com/about/release-cycle"),
     "debian": ("Debian", "https://www.debian.org/releases/"),
     "almalinux": ("AlmaLinux", "https://wiki.almalinux.org/release-notes/"),
     "rhel": ("RHEL", "https://access.redhat.com/support/policy/updates/errata"),
@@ -60,13 +63,17 @@ def describe(report, observed, current):
             info["upgrade_date"] = upgraded.strftime("%Y-%m-%d %H:%M")
             info["patch_age"] = (observed - upgraded).days
     vendor = VENDORS.get(report.get("os_id"))
-    major = report.get("os_version", "").split(".")[0]
+    version = report.get("os_version", "")
+    ubuntu = report.get("os_id") == "ubuntu"
+    release = version if ubuntu else version.split(".")[0]
     debian = report.get("os_id") == "debian"
     dates = DEBIAN_LTS_END if debian else MAINTENANCE_END
-    if vendor and major in dates:
-        end = dates[major]
+    if ubuntu:
+        dates = UBUNTU_END
+    if vendor and release in dates:
+        end = dates[release]
         days = (end - current.date()).days
-        info["lifecycle"] = dict(name=f"{vendor[0]} {major}", url=vendor[1], end=end.isoformat(),
+        info["lifecycle"] = dict(name=f"{vendor[0]} {release}", url=vendor[1], end=end.isoformat(),
                                  days=days, scope="LTS" if debian else "standard support", status="Ended" if days < 0 else
                                  "Ending soon" if days <= 180 else "In maintenance window")
     return info

@@ -127,7 +127,7 @@ class CollectorTests(unittest.TestCase):
         self.assertNotIn("hostname",r)
         self.assertNotIn("installed_packages",r)
     def test_unsupported_system_never_complete(self):
-        with patch.object(agent,"os_info",return_value={"ID":"ubuntu","VERSION_ID":"24.04"}):
+        with patch.object(agent,"os_info",return_value={"ID":"ubuntu","VERSION_ID":"20.04"}):
             r=agent.build_report("opaque-1",["baseos"],lambda _:self.fail("DNF run on unsupported OS"))
         self.assertEqual(r["status"],"failed")
     def test_insecure_url_and_unsafe_repo_rejected(self):
