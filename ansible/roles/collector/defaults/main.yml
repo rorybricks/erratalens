@@ -1,5 +1,16 @@
 ---
-erratalens_repos: "{{ [hostvars[inventory_hostname].ansible_facts.distribution | lower ~ '-security'] if hostvars[inventory_hostname].ansible_facts.distribution in ['Debian', 'Ubuntu'] else ['baseos', 'appstream', 'extras'] }}"
+erratalens_repos: >-
+  {%- set host = hostvars[inventory_hostname].ansible_facts -%}
+  {%- if host.distribution in ['Debian', 'Ubuntu'] -%}
+  {{ [host.distribution | lower ~ '-security'] }}
+  {%- elif host.distribution == 'openSUSE Leap' -%}
+  {{ ['openSUSE:repo-oss'] if host.distribution_major_version == '16'
+     else ['repo-update', 'repo-sle-update', 'repo-backports-update'] }}
+  {%- elif host.os_family == 'Suse' -%}
+  {{ [] }}
+  {%- else -%}
+  {{ ['baseos', 'appstream', 'extras'] }}
+  {%- endif -%}
 erratalens_state_dir: "{{ lookup('ansible.builtin.env', 'HOME') }}/.local/state/erratalens"
 erratalens_collect_inventory: true
 erratalens_include_network: false

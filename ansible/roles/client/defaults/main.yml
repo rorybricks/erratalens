@@ -1,6 +1,17 @@
 ---
-erratalens_repo_url: "https://rorybricks.github.io/erratalens/{{ 'apt' if ansible_facts.distribution in ['Debian', 'Ubuntu'] else 'el9' }}"
-erratalens_repos: "{{ [ansible_facts.distribution | lower ~ '-security'] if ansible_facts.distribution in ['Debian', 'Ubuntu'] else ['baseos', 'appstream', 'extras'] }}"
+erratalens_repo_url: "https://rorybricks.github.io/erratalens/{{ 'apt' if ansible_facts.distribution in ['Debian', 'Ubuntu'] else 'suse' if ansible_facts.os_family == 'Suse' else 'el9' }}"
+erratalens_repos: >-
+  {%- set host = hostvars[inventory_hostname].ansible_facts -%}
+  {%- if host.distribution in ['Debian', 'Ubuntu'] -%}
+  {{ [host.distribution | lower ~ '-security'] }}
+  {%- elif host.distribution == 'openSUSE Leap' -%}
+  {{ ['openSUSE:repo-oss'] if host.distribution_major_version == '16'
+     else ['repo-update', 'repo-sle-update', 'repo-backports-update'] }}
+  {%- elif host.os_family == 'Suse' -%}
+  {{ [] }}
+  {%- else -%}
+  {{ ['baseos', 'appstream', 'extras'] }}
+  {%- endif -%}
 erratalens_package_state: present
 erratalens_collect_inventory: true
 erratalens_include_network: false

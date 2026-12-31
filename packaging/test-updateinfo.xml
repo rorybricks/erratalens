@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<updates>
+  <update from="ErrataLens test" status="stable" type="security" version="1">
+    <id>TEST-2099-1</id>
+    <title>Disposable reporting test</title>
+    <severity>important</severity>
+    <issued date="2025-01-01 00:00:00"/>
+    <references><reference type="cve" id="CVE-2099-0001"/></references>
+    <description>Only for the offline repository installation test.</description>
+    <pkglist><collection>
+      <package name="erratalens-client" epoch="0" version="99" release="1" arch="noarch"/>
+    </collection></pkglist>
+  </update>
+</updates>

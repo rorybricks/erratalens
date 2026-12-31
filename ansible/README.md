@@ -1,12 +1,12 @@
 # ErrataLens deployment
 
 Use an Ansible Core 2.18 controller with SSH and sudo access to a Podman 5 server
-(EL9 or Debian 13) and EL9, Debian 12/13 or Ubuntu 22.04/24.04/26.04 LTS clients. Install the
+(EL9 or Debian 13) and EL9, SLES or openSUSE Leap 15/16, Debian 12/13 or Ubuntu 22.04/24.04/26.04 LTS clients. Install the
 collection from the CI artifact or build from the repository root.
 
 ```bash
 bash ansible/check.sh
-ansible-galaxy collection install dist/rorybricks-erratalens-0.5.0.tar.gz
+ansible-galaxy collection install dist/rorybricks-erratalens-0.6.0.tar.gz
 cp ansible/inventory.example.yml inventory.yml
 ansible-vault create credentials.yml
 ```
@@ -16,6 +16,12 @@ at least 16 printable ASCII characters without spaces. Keep vault and real
 inventory files outside Git. Set the inventory hostnames, HTTPS endpoint,
 and the signing fingerprint provided by the repository administrator.
 Set `erratalens_repos` to the actual enabled repository IDs on each client.
+SLES requires an explicit `erratalens_repos` list of registered update aliases
+from `zypper lr -E` for both client and agentless roles. Leap uses the
+[client defaults](../client/README.md#sles-and-opensuse-leap). For Ansible
+Core 2.18 on SUSE 15, install Python 3.11 and set `ansible_python_interpreter`
+to `/usr/bin/python3.11` if system Python is older than 3.8.
+
 Ubuntu defaults to `ubuntu-security`. Debian defaults to `debian-security`. AlmaLinux defaults to BaseOS, AppStream and Extras. The RHEL example
 assumes x86_64 and an active subscription.
 

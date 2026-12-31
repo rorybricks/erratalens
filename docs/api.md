@@ -127,3 +127,8 @@ The report groups security archive updates under `DEB:` (Debian) or `UBUNTU:` (U
 identifiers. The package list contains `name:architecture=version` entries
 for available versions. APT does not supply a severity or CVE mapping, so
 these findings use `Unknown` and an empty CVE list.
+
+SLES and openSUSE Leap enroll with Zypper update repository aliases.
+Security findings use vendor patch IDs and referenced CVEs. The Zypper
+patch list provides no package mapping, so `packages` is empty. Severity
+defaults to `Unknown` when the vendor supplies no recognized severity.

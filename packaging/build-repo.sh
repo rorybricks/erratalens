@@ -17,17 +17,21 @@ esac
 key=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1=="fpr" {print $10; exit}')
 test -n "$key"
 if [[ $1 == sign ]]; then test "$key" = "$SIGNING_FINGERPRINT"; fi
-mkdir -p /site/el9
+rpm_dir=/site
+for platform in el9 suse; do
+  mkdir -p "$rpm_dir/$platform"
+  cd "$rpm_dir/$platform"
+  cp /input/erratalens-client-*."$platform".noarch.rpm .
+  gpg --armor --export "$key" > RPM-GPG-KEY-ErrataLens
+  rpm --import RPM-GPG-KEY-ErrataLens
+  rpmsign --define "_gpg_name $key" --define "__gpg /usr/bin/gpg" \
+    --define "_gpg_digest_algo sha256" --addsign ./*.rpm
+  rpmkeys --checksig --verbose ./*.rpm | grep -i 'signature.*: OK'
+  createrepo_c .
+  gpg --batch --armor --detach-sign --digest-algo SHA256 --local-user "$key" repodata/repomd.xml
+  gpg --verify repodata/repomd.xml.asc repodata/repomd.xml
+done
 cd /site/el9
-cp /input/erratalens-client-*.el9.noarch.rpm .
-gpg --armor --export "$key" > RPM-GPG-KEY-ErrataLens
-rpm --import RPM-GPG-KEY-ErrataLens
-rpmsign --define "_gpg_name $key" --define "__gpg /usr/bin/gpg" \
-  --define "_gpg_digest_algo sha256" --addsign ./*.rpm
-rpmkeys --checksig --verbose ./*.rpm | grep -i 'signature.*: OK'
-createrepo_c .
-gpg --batch --armor --detach-sign --digest-algo SHA256 --local-user "$key" repodata/repomd.xml
-gpg --verify repodata/repomd.xml.asc repodata/repomd.xml
 cp /erratalens.repo .
 # Exercise DNF with both checks on, including bootstrapping its metadata keyring.
 sed 's|^baseurl=.*|baseurl=file:///site/el9/|;s|^gpgkey=.*|gpgkey=file:///site/el9/RPM-GPG-KEY-ErrataLens|' \
@@ -54,3 +58,12 @@ gpg --armor --export "$key" > erratalens.asc
 gpg --batch --local-user "$key" --digest-algo SHA256 --clearsign -o InRelease Release
 gpg --verify InRelease
 chmod -R a+rX /site/apt
+
+# A fixture for hosts without access to subscription-only SLES update channels.
+if [[ $1 == test ]]; then
+  mkdir /site/test-patches
+  cd /site/test-patches
+  createrepo_c .
+  modifyrepo_c --mdtype=updateinfo /test-updateinfo.xml repodata
+  gpg --batch --armor --detach-sign --digest-algo SHA256 --local-user "$key" repodata/repomd.xml
+fi

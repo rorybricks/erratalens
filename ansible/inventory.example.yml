@@ -12,6 +12,10 @@ all:
         app.example.org:
         debian12.example.org:
         ubuntu24.example.org:
+        leap16.example.org:
+        sles.example.org:
+          # Replace with the enabled update aliases for this host and its modules.
+          erratalens_repos: ['SLE-Module-Basesystem15-SP7-Updates']
         db.example.org:
           erratalens_repos:
             - rhel-9-for-x86_64-baseos-rpms

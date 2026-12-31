@@ -1,4 +1,4 @@
-# Signed EL9, Debian and Ubuntu repositories
+# Signed EL9, SUSE, Debian and Ubuntu repositories
 
 ## One-time setup
 
@@ -60,6 +60,31 @@ Both the [Pages homepage](https://rorybricks.github.io/erratalens/) and
 [EL9 repository](https://rorybricks.github.io/erratalens/el9/) list the
 current signed package, public key, and metadata. The signing job generates
 both pages from the files in the same deployment.
+
+## SLES and openSUSE Leap
+
+The SUSE RPM uses Zypper. Install curl, GnuPG and awk first, then replace
+the placeholder with the administrator's independently verified fingerprint.
+
+```bash
+(
+  set -eu
+  expected=REPLACE_WITH_40_HEX_DIGITS
+  repo=https://rorybricks.github.io/erratalens/suse
+  key=$(mktemp)
+  trap 'rm -f "$key"' EXIT
+  curl -fsSL "$repo/RPM-GPG-KEY-ErrataLens" -o "$key"
+  actual=$(gpg --batch --show-keys --with-colons "$key" | awk -F: '$1=="fpr"{print $10}')
+  test "$actual" = "$expected"
+  sudo rpm --import "$key"
+  sudo zypper addrepo --refresh --gpgcheck-strict "$repo/" erratalens
+  sudo zypper refresh erratalens
+  sudo zypper install --from erratalens erratalens-client
+)
+```
+
+Use [the host's update aliases](../client/README.md#sles-and-opensuse-leap)
+for enrollment. The `erratalens` repository distributes the client only.
 
 <a id="debian"></a>
 

@@ -2,6 +2,39 @@
 
 A scheduled, read-only Python collector. No remote command execution, patch installation or inbound network service.
 
+## SLES and openSUSE Leap
+
+Install the [signed SUSE RPM](../packaging/README.md#sles-and-opensuse-leap)
+on SUSE Linux Enterprise Server or openSUSE Leap 15/16 with Zypper.
+Use maintained releases and current Zypper packages. The patch-based
+collector does not assess Tumbleweed snapshots.
+
+```bash
+sudo zypper lr -E
+sudo erratalens-client --json --repo 'openSUSE:repo-oss'
+```
+
+Replace the example with the exact aliases of enabled repositories that
+publish security patches. Repeat `--repo` for every required update channel.
+Enroll with those same aliases. SLES requires explicit aliases for the
+registered system and its modules. Unregistered SLES container repositories
+may provide packages without patch metadata. Leap 16 defaults to
+`openSUSE:repo-oss`. Leap 15 defaults to `repo-update`, `repo-sle-update`
+and `repo-backports-update`. Adjust the scope for local mirrors and any
+additional channels.
+
+Each check refreshes metadata in a temporary cache using Zypper's configured
+trust settings. Keep signature checks enabled and import trusted keys before
+scheduling reports. The collector reads all patch states, including security
+patches blocked by stack updates and locked patches marked unwanted. Missing
+patch metadata, refresh errors or unknown security patch states prevent a
+complete check. An available patch's reboot suggestion concerns a future
+installation. The current reboot hint comes from `zypper needs-rebooting`.
+
+The report includes vendor patch IDs, severity and referenced CVEs. Zypper's
+patch list omits per-package mappings. Installed RPMs remain visible in local
+JSON. Upgrade dates and latest installed kernel are unavailable for this adapter.
+
 <a id="debian"></a>
 
 ## Debian and Ubuntu LTS

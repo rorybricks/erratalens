@@ -15,6 +15,13 @@ ErrataLens reports **pending vendor security advisories in checked repositories*
 | API contract | [docs/api.md](docs/api.md) |
 | Regression and synthetic integration tests | [tests/](tests/) |
 
+## SUSE Linux Enterprise Server and openSUSE Leap
+
+Install the [signed SUSE RPM](packaging/README.md#sles-and-opensuse-leap)
+or use the [Ansible collection](ansible/README.md). The [Zypper adapter](client/README.md#sles-and-opensuse-leap)
+checks security patches on SLES and Leap 15/16. Enroll SLES with the exact
+update repository aliases from `zypper lr -E`.
+
 ## Debian 12 and 13 and Ubuntu 22.04, 24.04 and 26.04 LTS
 
 Install the client through the [signed APT repository](packaging/README.md#debian-and-ubuntu-lts)
@@ -61,7 +68,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.
 
 Run `make` from the repository root with GNU Make, Docker BuildKit and dpkg-deb.
 The individual targets are `make deb`, `make rpm`, `make container` and `make quadlet`.
-GitHub Actions also provides the Debian and Ubuntu client package, unsigned AlmaLinux 9 RPM and a
+GitHub Actions also provides the Debian and Ubuntu client package, unsigned EL9 and SUSE RPMs and a
 server bundle with the matching image archive and rootless Podman unit.
 Extract the artifacts into `dist/` to use these commands.
 
@@ -102,19 +109,19 @@ without publishing. Only the publish job receives package write permission.
 ## Published client RPM
 
 After the same checks pass on a push to `main`, CI publishes the tested
-AlmaLinux 9 RPM and `SHA256SUMS` to [GitHub Releases](https://github.com/rorybricks/erratalens/releases)
+EL9 and SUSE RPMs and `SHA256SUMS` to [GitHub Releases](https://github.com/rorybricks/erratalens/releases)
 as a prerelease tagged `client-el9-<full-commit-SHA>`. Reruns preserve
 existing releases. Pick the commit matching the server build and download
-both files into an empty directory. The checksum verifies file integrity.
-The RPM is unsigned.
+all three files into an empty directory. The checksum verifies file integrity.
+Both release RPMs are unsigned. For EL9 use the following command.
 
 ```bash
-sha256sum -c SHA256SUMS && sudo dnf install ./erratalens-client-*.noarch.rpm
+sha256sum -c SHA256SUMS && sudo dnf install ./erratalens-client-*.el9.noarch.rpm
 ```
 
 Follow the [client instructions](client/README.md) before enabling the timer.
 
-## Signed DNF repository and Ansible
+## Signed package repositories and Ansible
 
 See [repository setup and EL9 installation](packaging/README.md) for the
 GitHub Pages signing workflow and trust bootstrap. The separate GitHub
