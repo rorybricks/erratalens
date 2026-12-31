@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import advisories
+import trends
 from inventory import describe, validate_inventory
 from fleet import fleet_view, export_report
 import click
@@ -38,6 +39,7 @@ CREATE TABLE IF NOT EXISTS reports (
  id TEXT NOT NULL, observed TEXT NOT NULL, received TEXT NOT NULL,
  status TEXT NOT NULL, payload TEXT NOT NULL, fingerprint TEXT NOT NULL,
  PRIMARY KEY (host_id,id));
+CREATE INDEX IF NOT EXISTS reports_receipt ON reports(host_id,received DESC,observed DESC);
 CREATE INDEX IF NOT EXISTS reports_latest ON reports(host_id,observed DESC);
 """
 
@@ -198,8 +200,7 @@ def summary(db,host,current,stale_hours):
     prior=json.loads(goods[1]["payload"])["advisories"] if len(goods)>1 else []
     prior_ids={x["id"] for x in prior}; current_ids={x["id"] for x in findings}
     tags = db.execute("SELECT team, environment FROM host_tags WHERE host_id=?", (host["id"],)).fetchone()
-    current_check = not stale and a["status"] == "complete"
-    compliance = ("Pending" if findings else "Compliant") if current_check else "Unknown"
+    compliance = trends.compliance(a["status"] if a else None, stale, findings)
     hint = detail.get("reboot_required") if not stale else None
     return dict(inventory=describe(detail, parse_time(a["observed"]), current) if a else {},
         method=collection_method(detail), team=tags["team"] if tags else "", environment=tags["environment"] if tags else "",
@@ -277,6 +278,15 @@ def create_app(config=None):
         if fmt:
             return export_report(fmt, view)
         return render_template("dashboard.html", **view)
+
+    @app.get("/history")
+    @app.get("/history.csv", endpoint="history_csv", defaults={"download": True})
+    def history(download=False):
+        view = trends.history(db(), request.args, app.config["NOW"](), app.config["STALE_HOURS"])
+        view["demo"] = app.config["DEMO"]
+        if download:
+            return trends.export_csv(view)
+        return render_template("history.html", **view)
 
     @app.get("/advisories")
     @app.get("/advisories.csv", endpoint="advisory_csv", defaults={"download": True})
@@ -454,7 +464,7 @@ def create_app(config=None):
                ("demo-worker","Worker VM","complete",2,True),("demo-lab","Lab VM","complete",0,False)]
         for number, (hid,label,status,days,pending) in enumerate(specs, start=10):
             with db():
-                db().execute("INSERT OR IGNORE INTO hosts VALUES (?,?,?,?,?)",(hid,label,json.dumps(["baseos","appstream"]),None,stamp(current)))
+                db().execute("INSERT OR IGNORE INTO hosts VALUES (?,?,?,?,?)",(hid,label,json.dumps(["baseos","appstream"]),None,stamp(current-timedelta(days=30))))
             if latest(db(),hid): continue
             host=db().execute("SELECT * FROM hosts WHERE id=?",(hid,)).fetchone()
             t=current-timedelta(days=days,minutes=20)
@@ -477,6 +487,17 @@ def create_app(config=None):
                     if index < {"demo-web":4, "demo-db":3, "demo-worker":2}[hid]:
                         raw["advisories"].append(dict(id=f"ALSA:DEMO-01{index}", severity=severity,
                             packages=["demo-library"], cves=[f"CVE-2099-001{index}"]))
+            # Seed a month of synthetic daily checks before the latest snapshot.
+            for age in range(29, days, -1):
+                when = current - timedelta(days=age)
+                prior = dict(raw, report_id=str(uuid.uuid4()), observed_at=stamp(when))
+                prior.pop("inventory")
+                prior.pop("reboot_required")
+                if (age + number) % 13 == 0:
+                    prior.update(status="failed", repos=[], advisories=[])
+                elif (age // 3 + number) % 5 < 2:
+                    prior["advisories"] = []
+                ingest(db(), host, prior, when)
             ingest(db(),host,raw,t)
             if status=="partial":
                 raw.update(report_id=str(uuid.uuid4()),observed_at=stamp(t+timedelta(minutes=10)),repos=[{"id":"baseos","state":"fresh"},{"id":"appstream","state":"skipped"}],advisories=[])

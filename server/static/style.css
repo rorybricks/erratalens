@@ -159,3 +159,20 @@ button,.button:last-child{background:#08766f;color:white;border-color:#08766f}
   .finding-body td{display:block;border:0;padding:0;max-width:none;min-width:0}
   .finding-body td::before{content:attr(data-label);display:block;font-size:11px;color:var(--muted);font-weight:600;margin-bottom:3px}
 }
+
+/* Compliance history */
+.trend-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.trend h2{margin-bottom:5px}
+.trend p,.trend .legend{font-size:13px;color:var(--muted);margin:0 0 12px}
+.trend svg{display:block;width:100%;font-size:13px;fill:var(--muted)}
+.trend .legend{display:flex;flex-wrap:wrap;gap:12px}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--series);margin-right:5px}
+.key-Compliant{--series:#08766f}
+.key-Pending{--series:#e99c2c}
+.key-Unknown{--series:#9eafc2}
+.trend rect{fill:var(--series)}
+@media(max-width:850px){
+  .trend-charts{grid-template-columns:1fr}
+  .trend svg{font-size:16px}
+  .history-filters select{flex-basis:100%}
+}

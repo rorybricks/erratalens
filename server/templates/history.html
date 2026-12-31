@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}Compliance history · ErrataLens{% endblock %}
+{% macro chart(counts) %}
+<section class="card trend">
+  <h2>{{ 'Host status' if counts else 'Compliance rate' }}</h2>
+  {% if counts %}
+  <div class="legend">{% for state in ['Compliant','Pending','Unknown'] %}<span class="key-{{ state }}">{{ state }}</span>{% endfor %}</div>
+  {% else %}<p>Compliant hosts as a share of all registered hosts in scope</p>{% endif %}
+  {% set width = 460 / days %}
+  <svg viewBox="0 0 526 244" role="img" aria-label="{{ 'Daily host counts by status' if counts else 'Daily compliance percentage' }}. Exact values in the daily breakdown.">
+    {% set ticks = [0, peak//2, peak] if counts and peak > 1 else [0, peak] if counts else [0,25,50,75,100] %}
+    {% for tick in ticks %}
+      {% set y = 206 - 188 * tick / (peak if counts else 100) %}
+      <line x1="44" x2="504" y1="{{ y }}" y2="{{ y }}" stroke="#dce4ef"/>
+      <text x="37" y="{{ y+4 }}" text-anchor="end">{{ tick }}{{ '' if counts else '%' }}</text>
+    {% endfor %}
+    {% if not counts %}
+    <polyline fill="none" stroke="#08766f" stroke-width="3" stroke-linejoin="round" points="{% for p in series %}{% if p.total %}{{ 44 + (loop.index0 + 0.5)*width }},{{ 206 - 1.88*p.percent }} {% endif %}{% endfor %}"/>
+    {% endif %}
+    {% for p in series %}
+      {% set x = 44 + loop.index0*width %}
+      {% if p.total %}
+        {% if counts %}
+        <g><title>{{ p.day }} · {{ p.Compliant }} compliant, {{ p.Pending }} pending, {{ p.Unknown }} unknown</title>
+          {% set stack = namespace(y=206) %}
+          {% for state in ['Compliant','Pending','Unknown'] %}
+            {% set height = 188 * p[state] / peak %}
+            {% set stack.y = stack.y - height %}
+            <rect class="key-{{ state }}" x="{{ x+width*0.1 }}" y="{{ stack.y }}" width="{{ width*0.8 }}" height="{{ height }}"/>
+          {% endfor %}
+        </g>
+        {% else %}
+        <circle cx="{{ x+width/2 }}" cy="{{ 206 - 1.88*p.percent }}" r="{{ 4 if days < 90 or loop.last else 1.6 }}" fill="#08766f" stroke="white" stroke-width="1">
+          <title>{{ p.day }} · {{ p.percent }}% compliant</title>
+        </circle>
+        {% endif %}
+      {% endif %}
+      {% if loop.first or loop.index0 == days//2 or loop.last %}
+      <text x="{{ 44 if loop.first else 504 if loop.last else 274 }}" y="233" text-anchor="{{ 'start' if loop.first else 'end' if loop.last else 'middle' }}">{{ p.day }}</text>
+      {% endif %}
+    {% endfor %}
+  </svg>
+</section>
+{% endmacro %}
+{% block content %}
+<div class="row heading">
+  <div><h1>Compliance history</h1><p>Daily snapshots · As of {{ generated }} UTC</p></div>
+  <a class="button" href="{{ url_for('history_csv', days=days, **filters) }}">Export CSV</a>
+</div>
+<form class="filters panel history-filters">
+  <select name="days" aria-label="Period">
+    {% for n in ranges %}<option value="{{ n }}"{% if days == n %} selected{% endif %}>Last {{ n }} days</option>{% endfor %}
+  </select>
+  {% for key, label in [('team','groups'), ('environment','environments')] %}
+    <select name="{{ key }}" aria-label="All {{ label }}">
+      <option value="">All {{ label }}</option>
+      {% for v in options[key] %}<option value="{{ v }}"{% if filters[key] == v %} selected{% endif %}>{{ v }}</option>{% endfor %}
+    </select>
+  {% endfor %}
+  <button>Apply</button><a href="{{ url_for('history') }}">Reset</a>
+</form>
+{% if today.total %}
+<div class="metrics host-metrics">
+  <div><small>Compliance today</small><strong>{{ today.percent }}%</strong><span>{{ today.Compliant }} of {{ today.total }} hosts</span></div>
+  {% for state, note in [('Compliant','No pending advisories'),('Pending','Security updates available'),('Unknown','Missing, stale or incomplete')] %}
+  <div><small>{{ state }} today</small><strong>{{ today[state] }}</strong><span>{{ note }}</span></div>
+  {% endfor %}
+</div>
+<div class="trend-charts">{{ chart(false) }}{{ chart(true) }}</div>
+<p class="snapshot">Each past day uses the latest check received before the next UTC day began. Today updates as reports arrive. Current group and environment tags apply throughout the period. Days before registration are blank.</p>
+<section class="panel">
+  <div class="panel-title"><h2>Daily breakdown</h2></div>
+  <div class="scroll"><table>
+    <thead><tr><th>Date · UTC</th><th>Hosts</th><th>Compliant</th><th>Pending</th><th>Unknown</th><th>Compliance</th></tr></thead>
+    <tbody>{% for p in series|reverse %}
+      <tr><td>{{ p.day }}</td><td>{{ p.total }}</td><td>{{ p.Compliant }}</td><td>{{ p.Pending }}</td><td>{{ p.Unknown }}</td><td><b>{{ p.percent ~ '%' if p.total else '—' }}</b></td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</section>
+{% else %}
+<div class="panel empty">No registered hosts in this scope. <a href="{{ url_for('dashboard') }}">View fleet</a></div>
+{% endif %}
+{% endblock %}

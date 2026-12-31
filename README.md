@@ -12,6 +12,10 @@ Open **Advisories** to [search across the fleet](server/README.md#advisory-explo
 
 [![Advisory explorer showing three hosts with the same critical advisory and two checks to revisit](docs/screenshots/explorer.png)](docs/screenshots/explorer.png)
 
+Open **History** to [track compliance](server/README.md#compliance-history) over 7, 30 or 90 days. Compare the compliance rate with the number of hosts reporting pending updates or missing reliable checks.
+
+[![Thirty days of demo compliance rates and daily counts of compliant, pending and unknown hosts](docs/screenshots/history.png)](docs/screenshots/history.png)
+
 Select a host to inspect its inventory and pending advisories. Click either screenshot to view it at full size.
 
 | Host overview | Pending advisories |
