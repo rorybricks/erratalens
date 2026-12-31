@@ -101,6 +101,12 @@ links and the package and CVE references supplied by each host. Recognized
 vendor IDs link to the publisher. Package groupings without advisory IDs
 or CVE mappings retain their original scope.
 
+Upgrade the server before deploying APT client 0.1.0-4 or Ansible
+collection 0.7.0. Large Debian notices can exceed the old 1,000-CVE limit.
+New reports carry matched DSA, DLA or USN identifiers. Older reports retain
+their source groupings. When mappings change, a source group may disappear
+from the snapshot even if its packages still need updates.
+
 Groups share an advisory ID, OS release and severity. The host and CVE
 totals count distinct matches. Only the last complete report for each host
 supplies findings. Hosts with no complete report are absent. Review **Fleet**

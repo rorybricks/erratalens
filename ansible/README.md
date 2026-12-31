@@ -6,7 +6,7 @@ collection from the CI artifact or build from the repository root.
 
 ```bash
 bash ansible/check.sh
-ansible-galaxy collection install dist/rorybricks-erratalens-0.6.0.tar.gz
+ansible-galaxy collection install dist/rorybricks-erratalens-0.7.0.tar.gz
 cp ansible/inventory.example.yml inventory.yml
 ansible-vault create credentials.yml
 ```
@@ -53,6 +53,15 @@ registrations keep their server and checked repositories. If registration
 fails after token issuance, inspect and revoke the unused enrollment on the
 server before retrying. Back up existing configuration before adopting a
 manually provisioned installation.
+
+## APT vendor notices
+
+Both client and collector roles default to `erratalens_vendor_advisories: true`.
+When APT updates are pending, managed nodes fetch [public vendor metadata](../client/README.md#apt-vendor-advisories)
+from `salsa.debian.org` or `security-metadata.canonical.com`. Set the variable
+to `false` to skip downloads and report source packages only. Upgrade the
+server first, then use collection 0.7.0. For existing installed agents set
+`erratalens_package_state: latest` to update the client.
 
 ## Agentless collection
 

@@ -310,6 +310,22 @@ class AppTests(unittest.TestCase):
         self.clock = datetime(2029, 6, 1, tzinfo=timezone.utc)
         self.assertEqual(self.state()["inventory"]["lifecycle"]["status"], "Ended")
 
+    def test_apt_notices_search_links_and_export(self):
+        for distro, notice, url in [
+            ("debian", "DSA-1234-1", "https://security-tracker.debian.org/tracker/DSA-1234-1"),
+            ("debian", "DLA-1234-1", "https://security-tracker.debian.org/tracker/DLA-1234-1"),
+            ("ubuntu", "USN-1234-1", "https://ubuntu.com/security/notices/USN-1234-1"),
+        ]:
+            cves = [f"CVE-2099-{i:04d}" for i in range(1001)]
+            report = self.next(os_id=distro, os_version="13" if distro == "debian" else "24.04",
+                               advisories=[dict(id=notice, severity="Unknown", cves=cves, packages=["p:all=2"])])
+            self.assertEqual(self.send(report).status_code, 201)
+            self.assertIn(url.encode(), self.client.get("/hosts/lab", headers=self.admin).data)
+            row, = self.advisory_rows(q=cves[-1])
+            self.assertEqual(row["Advisory"], notice)
+            self.assertEqual(row["Vendor URL"], url)
+            self.assertIn(cves[-1], row["CVEs"])
+
     def test_debian_security_scope_and_host_view(self):
         with connect(self.path) as db:
             db.execute("UPDATE hosts SET repos=? WHERE id='lab'", (json.dumps(["debian-security"]),))

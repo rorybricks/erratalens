@@ -65,10 +65,43 @@ expiry. Regular updates, proposed updates and Ubuntu Pro/ESM are excluded.
 
 An update means a version in the checked security archive exceeds the
 installed version according to dpkg. This includes held packages. It does
-not resolve APT pins or simulate installation. Findings are grouped by
-source package as `UBUNTU:<source>` or `DEB:<source>` with plus signs encoded as underscores.
-These IDs describe local groups and do not identify vendor advisories. Security fixes
-available only through other archives are outside this scope.
+not resolve APT pins or simulate installation. Security fixes available only
+through other archives are outside this scope.
+
+### APT vendor advisories
+
+When updates are pending, the collector downloads public advisory feeds over
+HTTPS and matches them locally. Requests identify the feed or release only.
+The collector never sends the package inventory to a vendor. Normalized
+metadata is cached for 24 hours under `/var/cache/erratalens/` when writable.
+
+- Debian uses the security tracker's [DSA](https://salsa.debian.org/security-tracker-team/security-tracker/-/raw/master/data/DSA/list)
+  and [DLA](https://salsa.debian.org/security-tracker-team/security-tracker/-/raw/master/data/DLA/list)
+  lists. Matches require the release and source package. The collector uses
+  source versions so a binary rebuild alone cannot trigger a notice. These
+  lists do not provide severity, so Debian reports `Unknown`.
+- Ubuntu uses Canonical's [USN OVAL feeds](https://security-metadata.canonical.com/oval/).
+  The release, source and binary must match a supported package criterion.
+  The collector uses the binary version threshold from the notice. Runtime
+  kernel tests and ESM criteria are excluded. High maps to Important and
+  Medium to Moderate. Critical and Low retain their labels. Other values
+  become Unknown.
+
+A notice applies when the installed version is below the fixed version and
+the available security update reaches it. One update can address multiple
+notices. CVEs are references from the notice as a whole. A missing CVE list
+does not establish that a package is unaffected.
+
+If feeds are unavailable or no notice matches, the pending update stays
+visible as `DEB:<source>` or `UBUNTU:<source>` with plus signs encoded as
+underscores. Feed availability does not change APT repository coverage.
+For offline operation, disable enrichment in `/etc/erratalens/client.conf`.
+This skips both downloads and cached mappings.
+
+```ini
+[apt]
+vendor_advisories = false
+```
 
 Patch age uses successfully configured upgrades in dpkg.log and dpkg.log.1.
 Missing history leaves the date unknown. A present `/run/reboot-required`

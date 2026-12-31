@@ -48,8 +48,9 @@ Install the client through the [signed APT repository](packaging/README.md#debia
 or use the [agentless Ansible role](ansible/README.md#agentless-collection).
 Enroll with `ubuntu-security` on Ubuntu or `debian-security` on Debian.
 The [APT checks](client/README.md#debian-and-ubuntu-lts)
-use local APT security indexes. They report package updates grouped by
-source with unknown severity and no CVE mapping.
+use local security indexes and [vendor notices](client/README.md#apt-vendor-advisories)
+to report Debian DSA/DLA and Ubuntu USN identifiers and referenced CVEs.
+Updates without a match remain visible under their source package.
 
 ## Automatic agent enrollment
 

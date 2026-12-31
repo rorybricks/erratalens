@@ -15,3 +15,4 @@ erratalens_repos: >-
 erratalens_package_state: present
 erratalens_collect_inventory: true
 erratalens_include_network: false
+erratalens_vendor_advisories: true

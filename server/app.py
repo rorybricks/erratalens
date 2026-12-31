@@ -120,7 +120,7 @@ def validate(raw, required, current):
         if severity not in SEVERITIES:
             raise ValueError("Invalid vendor severity")
         pkgs, cves = item.get("packages", []), item.get("cves", [])
-        if not isinstance(pkgs, list) or len(pkgs)>1000 or not isinstance(cves,list) or len(cves)>1000:
+        if not isinstance(pkgs, list) or len(pkgs)>1000 or not isinstance(cves,list) or len(cves)>4096:
             raise ValueError("Invalid packages or CVEs")
         p = {string(x,"package",256) for x in pkgs}
         c = {string(x,"CVE",64) for x in cves}
@@ -191,7 +191,8 @@ def summary(db,host,current,stale_hours):
     goods=latest(db,host["id"],True,2)
     a=attempt[0] if attempt else None
     good=goods[0] if goods else None
-    findings=json.loads(good["payload"])["advisories"] if good else []
+    complete=json.loads(good["payload"]) if good else {}
+    findings=complete.get("advisories", [])
     detail=json.loads(a["payload"]) if a else {}
     coverage={x["id"]:x["state"] for x in detail.get("repos",[])}
     for r in json.loads(host["repos"]):
@@ -210,6 +211,7 @@ def summary(db,host,current,stale_hours):
         zypp=detail.get("os_id") in ("sles", "sles_sap", "opensuse-leap"),
         apt_based=detail.get("os_id") in ("debian", "ubuntu"), os=detail.get("os_id","unknown")+" "+detail.get("os_version",""),arch=detail.get("arch","unknown"),
         running_kernel=detail.get("running_kernel","unknown"),coverage=coverage,findings=findings,
+        finding_os=complete.get("os_id"), finding_version=complete.get("os_version"),
         counts={s:sum(1 for x in findings if x["severity"]==s) for s in SEVERITIES},
         added=sorted(current_ids-prior_ids) if len(goods)>1 else [],resolved=sorted(prior_ids-current_ids) if len(goods)>1 else [])
 
@@ -317,6 +319,7 @@ def create_app(config=None):
             history.append(attempt)
         packages = {}
         for advisory in item["findings"]:
+            advisory["url"] = advisories.vendor_link(item["finding_os"], item["finding_version"], advisory["id"])
             for name in advisory["packages"]:
                 packages.setdefault(name, []).append(advisory["id"])
         return render_template("host.html", h=item, packages=packages, token=tag_token(host_id), history=history, demo=app.config["DEMO"])

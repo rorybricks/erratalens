@@ -11,8 +11,11 @@ import bz2
 import configparser
 import datetime
 import fcntl
+from functools import lru_cache
 import gzip
 import hashlib
+import http.client
+import io
 import json
 import lzma
 import os
@@ -162,15 +165,18 @@ APT_SUITES = {
 }
 
 
-def debian_packages():
-    fields = r"${db:Status-Status}\t${Package}\t${Version}\t${Architecture}\n"
+def debian_packages(with_source=False):
+    fields = r"${db:Status-Status}\t${Package}\t${Version}\t${Architecture}\t${source:Package}\t${source:Version}\n"
     rows = []
     for line in command(["dpkg-query", "-W", "-f", fields]).stdout.splitlines():
-        status, name, version, arch = line.split("\t")
+        status, name, version, arch, source, source_version = line.split("\t")
         if status not in ("installed", "not-installed", "config-files"):
             raise ValueError("Incomplete dpkg transaction")
         if status == "installed":
-            rows.append(dict(name=name, version=version, arch=arch))
+            package = dict(name=name, version=version, arch=arch)
+            if with_source:
+                package.update(source=source, source_version=source_version)
+            rows.append(package)
     if not rows:
         raise ValueError("No installed dpkg packages")
     return rows
@@ -224,7 +230,155 @@ def security_index(target, suite, expected):
     return data
 
 
-def check_apt(repo, distro, suite):
+# The feeds supply notice metadata only. APT remains authoritative for updates.
+APT_CACHE = Path("/var/cache/erratalens")
+FEED_LIMIT = 16 * 1024 * 1024
+FIX_VERSION = re.compile(r"(?:[0-9]+:)?[0-9][A-Za-z0-9.+:~-]*")
+NOTICE = re.compile(r"(?:DSA|DLA|USN)-[0-9]+-[0-9]+")
+
+
+def debian_notices(data, release):
+    """Debian security tracker's DSA and DLA lists contain source versions."""
+    for block in re.split(r"(?m)(?=^\[)", data.decode("utf-8")):
+        header = re.match(r"\[[^\n]+?\]\s+((?:DSA|DLA)-[0-9]+-[0-9]+)\s", block)
+        if not header:
+            continue
+        refs = re.search(r"\{([^}]*)\}", block)
+        cves = sorted({c for c in refs[1].split() if CVE.fullmatch(c)}) if refs else []
+        for line in block.splitlines():
+            parts = line.split()
+            if len(parts) == 4 and parts[:2] == [f"[{release}]", "-"] and FIX_VERSION.fullmatch(parts[3]):
+                yield parts[2], [], parts[3], header[1], "Unknown", cves
+
+
+def ubuntu_notices(data, release):
+    """Resolve Canonical USN patch criteria to binary lists and fixed versions."""
+    patches, tests, objects, states, variables = [], {}, {}, {}, {}
+    severity = {"Critical": "Critical", "High": "Important", "Medium": "Moderate", "Low": "Low"}
+    parser = ET.XMLPullParser(events=("end",))
+    with bz2.BZ2File(io.BytesIO(data)) as stream:
+        size = 0
+        while True:
+            chunk = stream.read(65536)
+            if not chunk:
+                break
+            size += len(chunk)
+            if size > 2 * LIMIT:
+                raise ValueError("Oversized USN feed")
+            parser.feed(chunk)
+            for _, node in parser.read_events():
+                kind, key = tag(node), node.get("id", "")
+                if not key:
+                    continue
+                if kind == "definition" and node.get("class") == "patch":
+                    refs = node.findall("{*}metadata/{*}reference")
+                    usns = [r.get("ref_id", "") for r in refs if r.get("source") == "USN"]
+                    if len(usns) == 1 and re.fullmatch(r"USN-[0-9]+-[0-9]+", usns[0]):
+                        cves = sorted({r.get("ref_id") for r in refs if r.get("source") == "CVE"
+                                       and CVE.fullmatch(r.get("ref_id", ""))})
+                        level = node.findtext("{*}metadata/{*}advisory/{*}severity")
+                        for criterion in node.findall(".//{*}criterion"):
+                            # Only the standard release pocket, excluding ESM and kernel runtime tests.
+                            source, sep, pocket = criterion.get("comment", "").partition(" source package in ")
+                            if sep and pocket.startswith(release + ",") and criterion.get("negate") not in ("true", "1"):
+                                patches.append((source, criterion.get("test_ref"), usns[0],
+                                                severity.get(level, "Unknown"), cves))
+                elif kind == "dpkginfo_test":
+                    obj, state = node.find("{*}object"), node.find("{*}state")
+                    if obj is not None and state is not None:
+                        tests[key] = obj.get("object_ref"), state.get("state_ref")
+                elif kind == "dpkginfo_object":
+                    name = node.find("{*}name")
+                    if name is not None:
+                        objects[key] = name.get("var_ref")
+                elif kind == "dpkginfo_state":
+                    evr = node.find("{*}evr")
+                    if evr is not None and evr.get("operation") == "less than" and FIX_VERSION.fullmatch(evr.text or ""):
+                        states[key] = evr.text
+                elif kind == "constant_variable":
+                    variables[key] = [v.text for v in node.findall("{*}value") if v.text]
+                node.clear()
+    parser.close()
+    for source, test, aid, level, cves in patches:
+        obj, state = tests.get(test, (None, None))
+        binaries = variables.get(objects.get(obj))
+        if binaries and state in states:
+            yield source, binaries, states[state], aid, level, cves
+
+
+def notice_feed(url, parser, release, cache):
+    try:
+        age = datetime.datetime.now().timestamp() - cache.stat().st_mtime
+        if 0 <= age < 86400 and cache.stat().st_size <= LIMIT:
+            cached = json.loads(cache.read_text())
+            if isinstance(cached, list):
+                return cached
+    except (OSError, ValueError):
+        pass
+    with urllib.request.urlopen(url, timeout=15) as response:
+        if not response.geturl().startswith("https://"):
+            raise ValueError("Insecure advisory feed")
+        data = response.read(FEED_LIMIT + 1)
+    if len(data) > FEED_LIMIT:
+        raise ValueError("Oversized advisory feed")
+    records = list(parser(data, release))
+    if records:
+        try:
+            save(cache, records)
+        except OSError:
+            pass  # An unprivileged preview may not be able to populate the cache.
+    return records
+
+
+def apt_notices(distro, suite):
+    release = suite.removesuffix("-security")
+    if distro == "debian":
+        base = "https://salsa.debian.org/security-tracker-team/security-tracker/-/raw/master/data"
+        feeds = [(key, f"{base}/{key}/list", debian_notices) for key in ("DSA", "DLA")]
+    else:
+        feeds = [("USN", f"https://security-metadata.canonical.com/oval/com.ubuntu.{release}.usn.oval.xml.bz2",
+                  ubuntu_notices)]
+    index = {}
+    for key, url, parser in feeds:
+        try:
+            records = notice_feed(url, parser, release, APT_CACHE / f"{release}-{key}.json")
+            for source, binaries, fixed, aid, level, cves in records:
+                if (NOTICE.fullmatch(aid) and aid.startswith(key + "-") and FIX_VERSION.fullmatch(fixed)
+                        and level in ("Critical", "Important", "Moderate", "Low", "Unknown")
+                        and isinstance(binaries, list) and isinstance(cves, list) and len(cves) <= 4096
+                        and all(len(c) <= 64 and CVE.fullmatch(c) for c in cves)):
+                    index.setdefault(source, []).append((binaries, fixed, aid, level, cves))
+        except (OSError, ValueError, TypeError, LookupError, EOFError, ET.ParseError, http.client.HTTPException):
+            # A missing feed never clears a pending package or changes APT coverage.
+            continue
+    return index
+
+
+def apt_findings(updates, prefix, notices):
+    # Multiple binaries often share the same source versions and notices.
+    newer = lru_cache(maxsize=4096)(deb_newer)
+    findings = {}
+    for source, name, package, old, target in updates:
+        matched = False
+        for binaries, fixed, aid, severity, cves in notices.get(source, []):
+            if not old or (binaries and name not in binaries):
+                continue
+            try:
+                if not newer(fixed, old) or newer(fixed, target):
+                    continue
+            except (OSError, subprocess.SubprocessError):
+                continue
+            row = findings.setdefault(aid, dict(id=aid, severity=severity, packages=set(), cves=cves))
+            row["packages"].add(package)
+            matched = True
+        if not matched:
+            aid = prefix + source.replace("+", "_")
+            row = findings.setdefault(aid, dict(id=aid, severity="Unknown", packages=set(), cves=[]))
+            row["packages"].add(package)
+    return [dict(row, packages=sorted(row["packages"])) for _, row in sorted(findings.items())]
+
+
+def check_apt(repo, distro, suite, vendor_advisories=True):
     if repo != distro + "-security":
         return "failed", []
     if distro == "ubuntu":
@@ -235,10 +389,10 @@ def check_apt(repo, distro, suite):
         prefix = "DEB:"
     try:
         native = command(["dpkg", "--print-architecture"]).stdout.strip()
-        installed = {(p["name"], p["arch"]): p["version"] for p in debian_packages()}
+        installed = {(p["name"], p["arch"]): p for p in debian_packages(with_source=True)}
         arches = {a for _, a in installed if a != "all"} | {native}
         covered = set()
-        updates = {}
+        updates = set()
         targets = command(["apt-get", "indextargets", "Identifier: Packages"])
         if targets.stderr.strip():
             return "failed", []
@@ -253,15 +407,19 @@ def check_apt(repo, distro, suite):
             for row in deb_records(data):
                 name, arch, version = row["Package"], row["Architecture"], row["Version"]
                 old = installed.get((name, arch))
-                if old and deb_newer(version, old):
-                    source = row.get("Source", name).split()[0]
-                    # '+' is valid in Debian names but outside the v1 advisory ID alphabet.
-                    aid = prefix + source.replace("+", "_")
-                    updates.setdefault(aid, set()).add(f"{name}:{arch}={version}")
+                if old and deb_newer(version, old["version"]):
+                    source, _, revision = row.get("Source", name).partition(" ")
+                    target = revision.strip("()") if revision else version
+                    # Debian notices refer to source versions, including for binary-only rebuilds.
+                    previous = old["source_version"] if distro == "debian" else old["version"]
+                    if old["source"] != source:
+                        previous = None
+                    updates.add((source, name, f"{name}:{arch}={version}", previous,
+                                 target if distro == "debian" else version))
         if not arches.issubset(covered):
             return "no_advisory_metadata", []
-        return "fresh", [dict(id=aid, severity="Unknown", packages=sorted(packages), cves=[])
-                         for aid, packages in sorted(updates.items())]
+        notices = apt_notices(distro, suite) if updates and vendor_advisories else {}
+        return "fresh", apt_findings(updates, prefix, notices)
     except (OSError, ValueError, KeyError, TypeError, IndexError, StopIteration,
             OverflowError, subprocess.SubprocessError):
         return "failed", []
@@ -479,7 +637,7 @@ def inventory(include_network=False, apt_based=False, zypp=False):
     return data
 
 
-def build_report(host_id, repos, checker=check_repo, *, collect_inventory=True, include_network=False):
+def build_report(host_id, repos, checker=check_repo, *, collect_inventory=True, include_network=False, vendor_advisories=True):
     repos=valid_repos(repos)
     info=os_info()
     coverage=[]; findings=[]
@@ -492,7 +650,7 @@ def build_report(host_id, repos, checker=check_repo, *, collect_inventory=True, 
         if zypp:
             state, rows = check_zypp(repo)
         elif suite:
-            state, rows = check_apt(repo, distro, suite)
+            state, rows = check_apt(repo, distro, suite, vendor_advisories)
         else:
             state, rows = checker(repo) if supported else ("failed", [])
         coverage.append({"id":repo,"state":state})
@@ -625,7 +783,8 @@ def main():
         return
     cfg=configparser.ConfigParser(interpolation=None)
     cfg.read(args.config)
-    options = dict(collect_inventory=cfg.getboolean("inventory", "enabled", fallback=True),
+    options = dict(vendor_advisories=cfg.getboolean("apt", "vendor_advisories", fallback=True),
+                   collect_inventory=cfg.getboolean("inventory", "enabled", fallback=True),
                    include_network=cfg.getboolean("inventory", "include_network", fallback=False))
     if args.json:
         repos=args.repo or state.get("required_repos") or default_repos(os_info(), platform.machine())
