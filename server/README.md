@@ -178,7 +178,8 @@ repository IDs separated by commas. Select **Get registration token** and
 copy the single-use token to the client's root-owned
 `/etc/erratalens/registration.token` (mode 0600). It expires after 24 hours.
 
-**Revoke** invalidates reporting and any unused registration token. Use
+Choose **Revoke…** and confirm with **Revoke token** to invalidate reporting
+and any unused registration token. Cancel leaves credentials unchanged. Use
 **Archive** to remove a host from fleet totals, exports and current advisory
 counts. Archiving alone still permits reporting. **Restore** returns the host
 to the fleet without changing its credentials. Daily history preserves the

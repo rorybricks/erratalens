@@ -182,7 +182,9 @@ button,.button:last-child{background:#08766f;color:white;border-color:#08766f}
 .host-actions>div{flex:1 1 240px}
 .host-actions small,.host-actions input{display:block;margin-top:5px;width:100%}
 form.host-actions{align-items:flex-end}
-a.danger{color:#a42626}
-button.danger{background:#a42626;border-color:#a42626}
+.host-confirm{color:#a42626;font-weight:650;font-size:14px;text-underline-offset:3px}
+dialog.management h1{font-size:21px;letter-spacing:normal}
+dialog.management p{margin:12px 0 20px}
+button.danger{color:#fff;background:#a42626;border-color:#a42626}
 dialog.management{position:relative;max-width:min(100%,520px);border:1px solid var(--line);border-radius:13px;color:inherit}
 .management>code{user-select:all}

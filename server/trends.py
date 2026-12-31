@@ -60,7 +60,7 @@ def history(db, args, current, stale_hours):
     for point in series:
         n = point["total"]
         point["percent"] = round(100 * point["Compliant"] / n) if n else None
-    return dict(series=series, today=series[-1], peak=series[-1]["total"],
+    return dict(series=series, today=series[-1], peak=max(p["total"] for p in series),
                 days=days, ranges=RANGES, filters=filters, options=options,
                 generated=current.strftime("%Y-%m-%d %H:%M"))
 
