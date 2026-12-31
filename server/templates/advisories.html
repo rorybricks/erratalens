@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Advisories · ErrataLens{% endblock %}
+{% macro date(value) %}<time datetime="{{ value }}">{{ value[:10] }} <span>{{ value[11:16] }}</span></time>{% endmacro %}
+{% block content %}
+<div class="row heading">
+  <div><h1>Advisory explorer</h1><p>Pending advisories from each host’s last complete check</p></div>
+  <a class="button" href="{{ url_for('advisory_csv', **filters) }}">Export CSV</a>
+</div>
+<div class="metrics host-metrics">
+  <div><small>Advisory groups</small><strong>{{ rows|length }}</strong><span>By ID, OS release and severity</span></div>
+  <div><small>Unique CVEs</small><strong>{{ cve_count }}</strong><span>Referenced in matching reports</span></div>
+  <div><small>Affected hosts</small><strong>{{ host_count }}</strong><span>Counted once across all matches</span></div>
+  <div><small>Hosts to recheck</small><strong{% if uncertain %} class="stale"{% endif %}>{{ uncertain }}</strong><span>Stale or incomplete latest checks</span></div>
+</div>
+<section class="panel explorer">
+  <form class="filters" role="search">
+    <input type="search" name="q" value="{{ filters.q }}" placeholder="CVE, advisory ID or package" aria-label="CVE, advisory ID or package">
+    {% for key, label, options in [('severity','All severities',severities), ('os','All operating systems',systems)] %}
+    <select name="{{ key }}" aria-label="{{ label }}">
+      <option value="">{{ label }}</option>
+      {% for option in options %}<option{% if filters[key] == option %} selected{% endif %}>{{ option }}</option>{% endfor %}
+    </select>
+    {% endfor %}
+    <button>Apply</button><a href="{{ url_for('advisory_explorer') }}">Reset</a>
+  </form>
+  {% if rows %}
+  <div class="finding-grid finding-head" aria-hidden="true">
+    <span>Advisory</span><span>Severity</span><span>CVEs</span><span>Hosts</span><span>First seen · UTC</span><span>Last seen · UTC</span>
+  </div>
+  {% for row in rows %}
+  <details class="finding"{% if rows|length == 1 %} open{% endif %}>
+    <summary class="finding-grid">
+      <span class="finding-name"><b>{{ row.id }}</b><small>{{ row.system }}</small></span>
+      <span><span class="badge {{ {'Critical':'danger', 'Important':'warn', 'Moderate':'moderate', 'Low':'low'}.get(row.severity,'muted') }}">{{ row.severity }}</span></span>
+      <span>{{ row.cves|length }} <span class="compact-label">CVE{{ 's' if row.cves|length != 1 }}</span></span>
+      <span><b>{{ row.hosts|length }}</b> <span class="compact-label">host{{ 's' if row.hosts|length != 1 }}</span></span>
+      <span><span class="compact-label">First seen · UTC</span>{{ date(row.first) }}</span>
+      <span><span class="compact-label">Last seen · UTC</span>{{ date(row.last) }}</span>
+    </summary>
+    <div class="finding-body">
+      <div class="row"><h2>Affected hosts <span class="num">{{ row.hosts|length }}</span></h2>
+      {% if row.link %}<a href="{{ row.link }}">Vendor advisory ↗</a>{% endif %}</div>
+      <div class="scroll"><table>
+        <thead><tr><th>Host</th><th>Latest check</th><th>Reported packages</th><th>CVEs</th><th>First seen · UTC</th><th>Last seen · UTC</th></tr></thead>
+        <tbody>
+        {% for host in row.hosts %}
+          <tr>
+            <td data-label="Host"><a class="host" href="{{ url_for('host_detail', host_id=host.id) }}">{{ host.label }}</a><small>{{ host.id }}</small></td>
+            <td data-label="Latest check"><span class="badge {{ 'good' if host.state == 'Complete' else 'warn' }}">{{ host.state }}</span></td>
+            <td data-label="Reported packages">{% for package in host.finding.packages %}<code>{{ package }}</code><br>{% else %}Not reported{% endfor %}</td>
+            <td data-label="CVEs">{% for cve in host.finding.cves %}<a href="{{ row.cves[cve] }}">{{ cve }}</a><br>{% else %}Not reported{% endfor %}</td>
+            <td data-label="First seen · UTC">{{ date(host.first) }}</td><td data-label="Last seen · UTC">{{ date(host.last) }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+    </div>
+  </details>
+  {% endfor %}
+  {% else %}
+    <div class="empty">{{ 'No advisories match these filters.' if filters else 'No pending advisories have been reported in complete checks.' }} <a href="{{ url_for('dashboard') }}">Check fleet coverage</a></div>
+  {% endif %}
+</section>
+<p class="snapshot">Expand an advisory to see its hosts. Dates reflect complete reports for the matching hosts and OS release. A stale or incomplete check leaves the previous findings visible.</p>
+{% endblock %}

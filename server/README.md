@@ -92,6 +92,32 @@ Upgrade the server before installing the updated client. Older servers
 reject the optional reboot field. Existing clients continue to work and
 show unknown reboot status.
 
+## Advisory explorer
+
+Open **Advisories** at `/advisories`. Search matches part of a CVE, advisory ID
+or reported package, ignoring case. Combine it with a severity and OS release.
+For example, try `CVE-2099-0010` in the demo. Expand a group to view host
+links and the package and CVE references supplied by each host. Recognized
+vendor IDs link to the publisher. Package groupings without advisory IDs
+or CVE mappings retain their original scope.
+
+Groups share an advisory ID, OS release and severity. The host and CVE
+totals count distinct matches. Only the last complete report for each host
+supplies findings. Hosts with no complete report are absent. Review **Fleet**
+for coverage gaps. A stale, failed or partial latest check marks a matching
+host for rechecking.
+
+First seen is the earliest complete observation of that advisory on that
+host and OS release, including earlier occurrences before a reporting gap
+or a clean check. Last seen is the matching complete snapshot. Group dates
+span the matching hosts. On first startup after upgrading, the server
+builds a SQLite index of first observations from retained reports.
+
+**Export CSV** downloads one row per matching host and advisory. The same
+filters apply to `/advisories.csv`, for example
+`/advisories.csv?q=CVE-2099-0010&severity=Critical&os=almalinux%2010`.
+Both routes use the same access controls as the fleet dashboard.
+
 ## Host details
 
 Select a host to review the Overview, Advisories, Packages, Repositories

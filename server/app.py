@@ -14,6 +14,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import advisories
 from inventory import describe, validate_inventory
 from fleet import fleet_view, export_report
 import click
@@ -146,6 +147,7 @@ def initialize(path):
     with connect(path) as db:
         db.execute("PRAGMA journal_mode=WAL")
         db.executescript(SCHEMA)
+        advisories.initialize_history(db)
 
 def latest(db, host_id, complete=False, limit=1):
     return db.execute("SELECT * FROM reports WHERE host_id=?"+(" AND status='complete'" if complete else "")+" ORDER BY observed DESC LIMIT ?",(host_id,limit)).fetchall()
@@ -168,12 +170,18 @@ def ingest(db, host, raw, current):
         if prev and report["observed_at"] <= prev[0]["observed"]:
             return "out_of_order",409
         db.execute("INSERT INTO reports VALUES (?,?,?,?,?,?,?)",(host["id"],report["report_id"],report["observed_at"],stamp(current),report["status"],payload,fingerprint))
+        advisories.record_history(db, report)
     return report["status"],201
 
 def collection_method(report):
     if not report:
         return "Unknown"
     return "Ansible" if report.get("collection_method") == "ansible" else "Agent"
+
+
+def is_stale(attempt, current, stale_hours):
+    cutoff = current - timedelta(hours=stale_hours)
+    return not attempt or any(parse_time(attempt[k]) < cutoff for k in ("received", "observed"))
 
 
 def summary(db,host,current,stale_hours):
@@ -186,7 +194,7 @@ def summary(db,host,current,stale_hours):
     coverage={x["id"]:x["state"] for x in detail.get("repos",[])}
     for r in json.loads(host["repos"]):
         coverage.setdefault(r,"not_reported")
-    stale=bool(not a or (current-parse_time(a["received"])).total_seconds()>stale_hours*3600 or (current-parse_time(a["observed"])).total_seconds()>stale_hours*3600)
+    stale = is_stale(a, current, stale_hours)
     prior=json.loads(goods[1]["payload"])["advisories"] if len(goods)>1 else []
     prior_ids={x["id"] for x in prior}; current_ids={x["id"] for x in findings}
     tags = db.execute("SELECT team, environment FROM host_tags WHERE host_id=?", (host["id"],)).fetchone()
@@ -269,6 +277,17 @@ def create_app(config=None):
         if fmt:
             return export_report(fmt, view)
         return render_template("dashboard.html", **view)
+
+    @app.get("/advisories")
+    @app.get("/advisories.csv", endpoint="advisory_csv", defaults={"download": True})
+    def advisory_explorer(download=False):
+        current = app.config["NOW"]()
+        view = advisories.explorer(db(), request.args, SEVERITIES,
+                                   lambda row: is_stale(row, current, app.config["STALE_HOURS"]))
+        view["demo"] = app.config["DEMO"]
+        if download:
+            return advisories.export_csv(view)
+        return render_template("advisories.html", **view)
 
     @app.get("/hosts/<host_id>")
     def host_detail(host_id):
