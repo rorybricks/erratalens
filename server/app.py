@@ -16,6 +16,7 @@ from pathlib import Path
 
 import advisories
 import trends
+import sla
 from inventory import describe, validate_inventory
 from fleet import fleet_view, export_report
 import click
@@ -26,6 +27,8 @@ ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 SEVERITIES = ("Critical", "Important", "Moderate", "Low", "Unknown")
 CVE = re.compile(r"^CVE-[0-9]{4}-[0-9]{4,}$")
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS patch_policy (
+ severity TEXT PRIMARY KEY, days INTEGER NOT NULL CHECK(days BETWEEN 1 AND 3650));
 CREATE TABLE IF NOT EXISTS hosts (
  id TEXT PRIMARY KEY, label TEXT NOT NULL, repos TEXT NOT NULL, token_hash TEXT,
  registered TEXT NOT NULL);
@@ -422,6 +425,24 @@ def create_app(config=None):
         if app.config["DEMO"] or not hmac.compare_digest(
                 request.form.get("token", "").encode(), expected.encode()):
             abort(403)
+
+    @app.route("/sla", methods=["GET", "POST"])
+    def patch_sla():
+        if request.method == "POST":
+            check_management("patch-policy")
+            values = []
+            for severity in sla.DEFAULTS:
+                value = request.form.get(severity, "")
+                if not re.fullmatch(r"[0-9]{1,4}", value) or not 1 <= int(value) <= 3650:
+                    abort(400, "Deadlines must be whole days from 1 to 3650")
+                values.append((severity, int(value)))
+            with db():
+                db().executemany("INSERT OR REPLACE INTO patch_policy VALUES (?,?)", values)
+            scope = {k: request.args[k] for k in ("days", "team", "environment") if k in request.args}
+            return redirect(url_for("patch_sla", saved=1, **scope), code=303)
+        view = sla.dashboard(db(), request.args, app.config["NOW"](), app.config["STALE_HOURS"])
+        return render_template("sla.html", **view, demo=app.config["DEMO"],
+                               token=management_token("patch-policy"))
 
     @app.get("/hosts")
     def manage_hosts(error=None):

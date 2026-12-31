@@ -124,6 +124,35 @@ filters apply to `/advisories.csv`, for example
 `/advisories.csv?q=CVE-2099-0010&severity=Critical&os=almalinux%2010`.
 Both routes use the same access controls as the fleet dashboard.
 
+## Patch SLAs
+
+Open **Patch SLAs** at `/sla` to see overdue hosts, advisories due in the
+next 72 hours, the oldest outstanding advisory and compliance by environment.
+Each deadline row represents one advisory on one host. Select a host to
+inspect its packages or an advisory to see its impact across the fleet.
+
+Expand **Fleet policy** to set deadlines from 1 to 3650 whole days. The
+defaults are Critical 7, Important 14, Moderate 30 and Low 90. Changes apply
+to the whole fleet even when a filter is active. The server stores them in
+SQLite. Demo mode is read-only. No agent upgrade is needed.
+
+The clock starts at the earliest complete observation of the advisory on
+that host and OS version. An advisory is overdue at its deadline. Closing
+it removes it from the list. If it returns on the same OS version, its
+original first-seen date still applies.
+
+A fresh, complete check with no missed deadlines or unrated findings
+counts as within SLA. A host with pending updates can therefore meet its
+SLA while still showing Pending in Fleet. Missing, stale, failed and
+partial checks count as Unknown. Unknown severity has no deadline and
+makes the host Unknown unless another advisory is already overdue.
+
+The percentage divides hosts within SLA by all active hosts in scope,
+including unknown hosts. Filter by group and environment, or select a
+7, 30 or 90 day window. The daily breakdown uses the same UTC snapshots
+as History. Current deadlines and tags apply across the selected period,
+so editing them can change the historical percentages.
+
 ## Compliance history
 
 Open **History** at `/history` for the last 7, 30 (default) or 90 UTC days.

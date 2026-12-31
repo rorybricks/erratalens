@@ -1,0 +1,12 @@
+<form class="filters panel history-filters">
+  <select name="days" aria-label="Period">
+    {% for n in ranges %}<option value="{{ n }}"{% if days == n %} selected{% endif %}>Last {{ n }} days</option>{% endfor %}
+  </select>
+  {% for key, label in [('team','groups'), ('environment','environments')] %}
+    <select name="{{ key }}" aria-label="All {{ label }}">
+      <option value="">All {{ label }}</option>
+      {% for v in options[key] %}<option value="{{ v }}"{% if filters[key] == v %} selected{% endif %}>{{ v }}</option>{% endfor %}
+    </select>
+  {% endfor %}
+  <button>Apply</button><a href="{{ url_for(request.endpoint) }}">Reset</a>
+</form>
