@@ -153,6 +153,25 @@ class AppTests(unittest.TestCase):
         export = self.client.get("/reports/csv?environment=Production", headers=self.admin)
         self.assertIn(b"'=1+2", export.data)
 
+    def test_collection_methods_and_history(self):
+        self.assertEqual(self.state()["method"], "Unknown")
+        self.assertEqual(self.send(dict(self.raw, collection_method="invalid")).status_code, 400)
+        self.assertEqual(self.send().status_code, 201)
+        self.assertEqual(self.state()["method"], "Agent")
+        report = self.next(collection_method="ansible", status="failed", advisories=[])
+        self.assertEqual(self.send(report).status_code, 201)
+        self.assertEqual(self.send(report).status_code, 200)
+        self.assertEqual(self.state()["method"], "Ansible")
+        self.assertEqual(len(self.state()["findings"]), 1)
+        for endpoint in ("/", "/reports/csv"):
+            match = self.client.get(endpoint + "?method=Ansible", headers=self.admin)
+            self.assertIn(b"Lab VM", match.data)
+            self.assertIn(b"Ansible", match.data)
+            self.assertNotIn(b"Lab VM", self.client.get(endpoint + "?method=Agent", headers=self.admin).data)
+        detail = self.client.get("/hosts/lab", headers=self.admin)
+        self.assertIn(b"<td>Agent</td>", detail.data)
+        self.assertIn(b"<td>Ansible</td>", detail.data)
+
     def test_admin_enrollment_api(self):
         url = "/api/v1/enrollments"
         body = {"label": "DB 01", "repos": ["baseos", "baseos", "appstream"]}

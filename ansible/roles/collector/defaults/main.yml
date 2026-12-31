@@ -1,0 +1,3 @@
+---
+erratalens_repos: [baseos, appstream, extras]
+erratalens_state_dir: "{{ lookup('ansible.builtin.env', 'HOME') }}/.local/state/erratalens"

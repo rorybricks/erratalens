@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block title %}{{ h.label }} · ErrataLens{% endblock %}{% block content %}
 <a class="back" href="{{ url_for('dashboard') }}">← Fleet overview</a>
-<p class="eyebrow">HOST DETAIL</p><h1>{{ h.label }}</h1><p>{{ h.os }} · {{ h.arch }}</p><p>Running kernel: <code>{{ h.running_kernel }}</code> · Reboot: {{ h.reboot }} · Compliance: {{ h.compliance }}</p>
+<p class="eyebrow">HOST DETAIL</p><h1>{{ h.label }}</h1><p>{{ h.os }} · {{ h.arch }} · Collection method: {{ h.method }}</p><p>Running kernel: <code>{{ h.running_kernel }}</code> · Reboot: {{ h.reboot }} · Compliance: {{ h.compliance }}</p>
 <form class="filters tags" method="post" action="{{ url_for('save_tags',host_id=h.id) }}">
   <input type="hidden" name="token" value="{{ token }}">
   <label>Group <input name="team" value="{{ h.team }}" maxlength="48"></label>
@@ -13,5 +13,5 @@
 <section class="panel"><div class="panel-title"><h2>Pending advisories · last complete snapshot</h2></div>
 {% if not h.good_at %}<div class="empty">No complete snapshot. Pending advisory status is unknown.</div>{% elif not h.findings %}<div class="empty">No pending security advisories in checked repositories.</div>{% else %}<div class="scroll"><table><thead><tr><th>Advisory</th><th>Vendor severity</th><th>Packages reported</th><th>CVEs</th></tr></thead><tbody>{% for a in h.findings %}<tr><td>{{ a.id }}</td><td><span class="badge {{ 'danger' if a.severity=='Critical' else 'warn' if a.severity=='Important' else 'muted' }}">{{ a.severity }}</span></td><td>{% for p in a.packages %}<code>{{ p }}</code><br>{% endfor %}</td><td>{% for c in a.cves %}{{ c }}<br>{% endfor %}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
 {% if h.added or h.resolved %}<div class="change"><strong>Changes since previous complete snapshot</strong><p>Newly reported: {{ h.added|join(', ') or 'None' }}</p><p>No longer reported: {{ h.resolved|join(', ') or 'None' }} (not proof of remediation)</p></div>{% endif %}</section>
-<section class="panel"><div class="panel-title"><h2>Recent report attempts</h2></div><div class="scroll"><table><thead><tr><th>Observed</th><th>Received</th><th>Result</th></tr></thead><tbody>{% for item in history %}<tr><td>{{ item.observed[:16]|replace('T',' ') }}</td><td>{{ item.received[:16]|replace('T',' ') }}</td><td>{{ item.status }}</td></tr>{% else %}<tr><td colspan="3">No reports.</td></tr>{% endfor %}</tbody></table></div></section>
+<section class="panel"><div class="panel-title"><h2>Recent report attempts</h2></div><div class="scroll"><table><thead><tr><th>Observed</th><th>Received</th><th>Collection method</th><th>Result</th></tr></thead><tbody>{% for item in history %}<tr><td>{{ item.observed[:16]|replace('T',' ') }}</td><td>{{ item.received[:16]|replace('T',' ') }}</td><td>{{ item.method }}</td><td>{{ item.status }}</td></tr>{% else %}<tr><td colspan="4">No reports.</td></tr>{% endfor %}</tbody></table></div></section>
 {% endblock %}
