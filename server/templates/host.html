@@ -24,7 +24,11 @@
   {% for level in ['Critical','Important'] %}
   <div><small>{{ level }} advisories</small><strong class="{{ 'urgent' if h.counts[level] else '' }}">{{ h.counts[level] if h.good_at else '—' }}</strong><span>Last complete check</span></div>
   {% endfor %}
+  {% if h.zypp %}
+  <div><small>Patch source</small><strong>Zypper</strong><span>Security patches in checked repositories</span></div>
+  {% else %}
   <div><small>Patch age</small><strong>{{ inv.patch_age ~ (' day' if inv.patch_age == 1 else ' days') if inv.patch_age is defined else 'Unknown' }}</strong><span>At check · {{ 'dpkg' if h.apt_based else 'DNF' }} upgrades</span></div>
+  {% endif %}
   <div><small>Reboot required</small><strong class="{{ 'urgent' if h.reboot == 'Required' else '' }}">{{ 'Yes' if h.reboot == 'Required' else h.reboot }}</strong><span>Latest reboot check</span></div>
 </div>
 <div class="host-tabs">
@@ -57,7 +61,7 @@
       <dl class="facts">
       {{ field('Patch compliance', h.compliance) }}
       {{ field('SELinux', inv.selinux) }}
-      {{ field('Last dpkg upgrade (UTC)' if h.apt_based else 'Last DNF upgrade (UTC)', inv.upgrade_date) }}
+      {% if not h.zypp %}{{ field('Last dpkg upgrade (UTC)' if h.apt_based else 'Last DNF upgrade (UTC)', inv.upgrade_date) }}{% endif %}
       {{ field('Running kernel', h.running_kernel) }}
       {{ field('Latest installed kernel', inv.latest_kernel) }}
       {{ field('Kernel comparison', ('Matches' if h.running_kernel == inv.latest_kernel else 'Different') if inv.latest_kernel and h.running_kernel != 'unknown' else 'Unknown') }}
@@ -82,6 +86,7 @@
   </details>
 </div>
 <div class="tab-content advisory-tab">
+{% if h.zypp %}<p class="snapshot">Zypper lists needed security patches, including locked patches. Package names are unavailable in the patch list.</p>{% endif %}
 {% if h.apt_based %}<p class="snapshot">Entries group pending security updates by source package. APT indexes do not supply advisory severity or CVE mappings. {% if h.os.startswith('ubuntu ') %}Ubuntu Pro and ESM archives are excluded.{% else %}Debian LTS covers selected packages and architectures.{% endif %}</p>{% endif %}
 <p class="snapshot">Last complete check · {{ h.good_at[:16]|replace('T',' ') ~ ' UTC' if h.good_at else 'Never' }}</p>
 <section class="panel"><div class="panel-title"><h2>Pending advisories · last complete snapshot</h2></div>
@@ -91,7 +96,8 @@
 <div class="tab-content packages-tab">
 <section class="panel">
   <div class="panel-title"><h2>Packages in pending advisories</h2><p>{{ inv.package_count|default('Unknown') }} installed packages at the latest check. The table lists packages reported with pending advisories at the last complete check.</p></div>
-  {% if packages %}
+  {% if h.zypp and not packages %}<div class="empty">Zypper reports patch IDs and CVEs without individual package names.</div>
+  {% elif packages %}
   <div class="scroll"><table><thead><tr><th>Package</th><th>Advisories</th></tr></thead><tbody>
   {% for name, ids in packages|dictsort %}<tr><td><code>{{ name }}</code></td><td>{{ ids|join(', ') }}</td></tr>{% endfor %}
   </tbody></table></div>

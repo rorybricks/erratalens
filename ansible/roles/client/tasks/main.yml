@@ -4,6 +4,8 @@
     that:
       - >-
         (ansible_facts.os_family == 'RedHat' and ansible_facts.distribution_major_version == '9')
+        or (ansible_facts.distribution in ['SLES', 'SLES_SAP', 'openSUSE Leap']
+            and ansible_facts.distribution_major_version in ['15','16'])
         or (ansible_facts.distribution == 'Debian' and ansible_facts.distribution_major_version in ['12','13'])
         or (ansible_facts.distribution == 'Ubuntu' and ansible_facts.distribution_version in ['22.04','24.04','26.04'])
       - ansible_facts.os_family != 'Debian' or erratalens_repos == [ansible_facts.distribution | lower ~ '-security']
@@ -13,6 +15,14 @@
       - erratalens_repos | length > 0
       - erratalens_repos | reject('match', '^[A-Za-z0-9][A-Za-z0-9._:-]*$') | list | length == 0
       - erratalens_package_state in ['present', 'latest']
+
+- name: Verify the RPM signing key
+  ansible.builtin.include_tasks: rpm-key.yml
+  when: ansible_facts.os_family in ['RedHat', 'Suse']
+
+- name: Set up signed SUSE client packages
+  ansible.builtin.include_tasks: suse.yml
+  when: ansible_facts.os_family == 'Suse'
 
 - name: Set up signed EL9 client packages
   ansible.builtin.include_tasks: el9.yml

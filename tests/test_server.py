@@ -212,6 +212,17 @@ class AppTests(unittest.TestCase):
         self.assertNotIn(b"RPM", html)
         self.assertNotIn(b"DNF", html)
 
+    def test_suse_patch_display(self):
+        report = dict(self.raw, os_id="sles", os_version="15.7",
+                      advisories=[dict(id="SUSE-SLE-TEST-1", severity="Important",
+                                       packages=[], cves=["CVE-2099-1234"])])
+        self.assertEqual(self.send(report).status_code, 201)
+        self.assertEqual(self.state()["compliance"], "Pending")
+        html = self.client.get("/hosts/lab", headers=self.admin).data
+        for value in (b"Zypper", b"SUSE-SLE-TEST-1", b"CVE-2099-1234"):
+            self.assertIn(value, html)
+        self.assertNotIn(b"DNF", html)
+
     def test_collection_methods_and_history(self):
         self.assertEqual(self.state()["method"], "Unknown")
         self.assertEqual(self.send(dict(self.raw, collection_method="invalid")).status_code, 400)

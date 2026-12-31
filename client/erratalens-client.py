@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: Apache-2.0
-"""Read-only ErrataLens collector. DNF4 and APT security index adapters."""
+"""Read-only ErrataLens collector. DNF4, Zypper and APT adapters."""
 import argparse
 from email.utils import parsedate_to_datetime
 from contextlib import closing
@@ -298,7 +298,75 @@ def debian_upgrade():
     return last
 
 
+SUSE_IDS = ("sles", "sles_sap", "opensuse-leap")
+
+
+def zypper_xml(args):
+    result = command(args)
+    root = ET.fromstring(result.stdout)
+    if result.stderr.strip() or root.tag != "stream" or root.find(".//prompt") is not None:
+        raise ValueError("Incomplete Zypper output")
+    for message in root.iter("message"):
+        if message.get("type") in ("error", "warning"):
+            raise ValueError("Zypper reported a problem")
+    return root
+
+
+def check_zypp(repo):
+    """Ask libzypp to evaluate patch applicability against the installed RPMs."""
+    try:
+        with tempfile.TemporaryDirectory(prefix="erratalens-zypp-") as cache:
+            args = ["zypper", "--non-interactive", "--xmlout", "--cache-dir", cache]
+            zypper_xml(args + ["refresh", "--force", repo])
+            root = zypper_xml(args + ["--no-refresh", "list-patches", "--all", "--repo", repo])
+        status = root.find("update-status")
+        if status is None or status.find("update-list") is None:
+            raise ValueError("Missing patch list")
+        rows = []
+        patches = status.findall("update-list/update") + status.findall("blocked-update-list/update")
+        if not patches:
+            return "no_advisory_metadata", []
+        for patch in patches:
+            source = patch.find("source")
+            if patch.get("kind") != "patch" or source is None or source.get("alias") != repo:
+                raise ValueError("Wrong patch source")
+            if patch.attrib["category"].lower() != "security":
+                continue
+            state = patch.attrib["status"]
+            if state in ("applied", "not-needed", "retracted"):
+                continue
+            # Locked security patches ("unwanted") still affect installed packages.
+            name = patch.attrib["name"]
+            if state not in ("needed", "unwanted") or not REPO.fullmatch(name):
+                raise ValueError("Unknown patch status or ID")
+            severity = patch.get("severity", "").capitalize()
+            if severity not in ("Critical", "Important", "Moderate", "Low"):
+                severity = "Unknown"
+            cves = {issue.attrib["id"] for issue in patch.findall("issue-list/issue")
+                    if issue.get("type", "").lower() == "cve" and CVE.fullmatch(issue.get("id", ""))}
+            rows.append(dict(id=name, severity=severity, packages=[], cves=sorted(cves)))
+        return "fresh", rows
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError, ET.ParseError):
+        return "failed", []
+
+
+def zypp_reboot():
+    try:
+        command(["zypper", "--non-interactive", "--no-refresh", "needs-rebooting"])
+    except subprocess.CalledProcessError as exc:
+        return {"reboot_required": True} if exc.returncode == 102 else {}
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return {}
+    return {"reboot_required": False}
+
+
 def default_repos(info, arch):
+    if info.get("ID") in SUSE_IDS:
+        if info["ID"] == "opensuse-leap":
+            if info.get("VERSION_ID", "").startswith("16."):
+                return ["openSUSE:repo-oss"]
+            return ["repo-update", "repo-sle-update", "repo-backports-update"]
+        raise ValueError("Specify SLES update aliases with --repo (see zypper lr -E)")
     if info.get("ID") in APT_SUITES:
         return [info["ID"] + "-security"]
     if info.get("ID") == "rhel":
@@ -367,7 +435,7 @@ def virtualization():
         return value
 
 
-def inventory(include_network=False, apt_based=False):
+def inventory(include_network=False, apt_based=False, zypp=False):
     """Probe independently so unavailable tools never affect advisory coverage."""
     data = {"collector_version": VERSION}
 
@@ -401,8 +469,9 @@ def inventory(include_network=False, apt_based=False):
         probe("last_upgrade", debian_upgrade)
         probe("package_count", lambda: len(debian_packages()))
     else:
-        probe("latest_kernel", latest_kernel)
-        probe("last_upgrade", last_upgrade)
+        if not zypp:
+            probe("latest_kernel", latest_kernel)
+            probe("last_upgrade", last_upgrade)
         probe("package_count", lambda: command(["rpm", "-qa", "--qf", "1\\n"]).stdout.count("1"))
     if include_network:
         probe("hostname", lambda: platform.node()[:253] or None)
@@ -417,9 +486,12 @@ def build_report(host_id, repos, checker=check_repo, *, collect_inventory=True, 
     # RHEL and AlmaLinux share the DNF4 advisory adapter.
     supported = info.get("ID") in ("almalinux", "rhel") and info.get("VERSION_ID","").split(".")[0] in ("8","9","10")
     distro = info.get("ID")
+    zypp = distro in SUSE_IDS and info.get("VERSION_ID", "").split(".")[0] in ("15", "16")
     suite = APT_SUITES.get(distro, {}).get(info.get("VERSION_ID"))
     for repo in repos:
-        if suite:
+        if zypp:
+            state, rows = check_zypp(repo)
+        elif suite:
             state, rows = check_apt(repo, distro, suite)
         else:
             state, rows = checker(repo) if supported else ("failed", [])
@@ -441,8 +513,9 @@ def build_report(host_id, repos, checker=check_repo, *, collect_inventory=True, 
                 observed_at=timestamp(),os_id=info.get("ID","unknown"),
                 os_version=info.get("VERSION_ID","unknown"),arch=platform.machine(),
                 running_kernel=platform.release(),status=status,repos=coverage,
-                **({"inventory": inventory(include_network, distro in APT_SUITES)} if collect_inventory else {}),
+                **({"inventory": inventory(include_network, distro in APT_SUITES, zypp)} if collect_inventory else {}),
                 **(reboot_hint() if supported else {}),
+                **(zypp_reboot() if zypp else {}),
                 **({"reboot_required": True} if suite and Path("/run/reboot-required").is_file() else {}),
                 advisories=[dict(row,packages=sorted(row["packages"]),cves=sorted(row["cves"])) for _,row in sorted(merged.items())])
 

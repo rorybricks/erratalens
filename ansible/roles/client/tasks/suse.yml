@@ -1,0 +1,29 @@
+---
+- name: Configure signed Zypper repository
+  ansible.builtin.copy:
+    dest: /etc/zypp/repos.d/erratalens.repo
+    mode: '0644'
+    content: |
+      [erratalens]
+      name=ErrataLens SUSE
+      enabled=1
+      autorefresh=1
+      baseurl={{ erratalens_repo_url }}/
+      gpgcheck=1
+      repo_gpgcheck=1
+      pkg_gpgcheck=1
+      gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ErrataLens
+
+- name: Check installed client version
+  ansible.builtin.command: rpm -q erratalens-client
+  register: erratalens_installed
+  changed_when: false
+  failed_when: erratalens_installed.rc not in [0, 1]
+
+- name: Install client from signed Zypper repository
+  ansible.builtin.command: zypper --non-interactive install --from erratalens erratalens-client
+  environment:
+    LC_ALL: C
+  register: erratalens_install
+  changed_when: "'Nothing to do.' not in erratalens_install.stdout"
+  when: erratalens_installed.rc == 1 or erratalens_package_state == 'latest'

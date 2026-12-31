@@ -2,8 +2,13 @@
 - name: Detect distribution for the default security repository
   ansible.builtin.setup:
     gather_subset: ["!all", "!min", "distribution"]
-    filter: ansible_distribution
-  when: ansible_facts.distribution is not defined
+    filter: [ansible_distribution, ansible_distribution_major_version, ansible_os_family]
+  when: ansible_facts.os_family is not defined or ansible_facts.distribution_major_version is not defined
+
+- name: Require explicit update aliases on SUSE Linux Enterprise
+  ansible.builtin.assert:
+    that: erratalens_repos | length > 0
+    fail_msg: Set erratalens_repos to enabled update aliases from zypper lr -E
 
 - name: Collect security advisories without installing the agent
   rorybricks.erratalens.scan:

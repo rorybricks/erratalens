@@ -1,9 +1,9 @@
 namespace: rorybricks
 name: erratalens
-version: 0.5.0
+version: 0.6.0
 readme: README.md
 authors: [ErrataLens contributors]
-description: Deploy the ErrataLens server and enroll Debian, Ubuntu and EL9 clients or collect agentless reports.
+description: Deploy the ErrataLens server and enroll SUSE, openSUSE, Debian, Ubuntu and EL9 clients or collect agentless reports.
 license: [Apache-2.0]
 repository: https://github.com/rorybricks/erratalens
 tags: [linux, security, monitoring]

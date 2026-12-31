@@ -10,6 +10,8 @@ RUN version=$(rpmspec -q --srpm --qf '%{VERSION}' client/rpm/erratalens-client.s
     tar -czf /tmp/$base.tar.gz --transform="s,^,$base/," LICENSE client && \
     rpmbuild -bb --define '_sourcedir /tmp' --define '_rpmdir /output' client/rpm/erratalens-client.spec && \
     dnf install -y /output/noarch/*.rpm && \
-    test "$(erratalens-client --version)" = "$version"
+    test "$(erratalens-client --version)" = "$version" && \
+    rpmbuild -bb --define '_sourcedir /tmp' --define '_rpmdir /output' --define 'dist .suse' \
+      --define 'suse_client 1' client/rpm/erratalens-client.spec
 FROM scratch
 COPY --from=builder /output/noarch/*.rpm /

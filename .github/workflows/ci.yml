@@ -45,7 +45,7 @@ jobs:
       - run: make rpm
       - uses: actions/upload-artifact@v4
         with:
-          name: erratalens-client-el9
+          name: erratalens-client-rpms
           path: dist/*.rpm
           if-no-files-found: error
   container:
@@ -126,7 +126,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: erratalens-client-el9
+          name: erratalens-client-rpms
       - name: Publish tested client RPM and checksum
         env:
           GH_TOKEN: ${{ github.token }}
@@ -139,8 +139,8 @@ jobs:
             echo "Keeping existing release $tag"
           else
             gh release create "$tag" --target "$COMMIT" --prerelease \
-              --title "ErrataLens EL9 client (${COMMIT:0:12})" \
-              --notes "Unsigned AlmaLinux 9 client RPM from main commit $COMMIT. Download both files and run sha256sum -c SHA256SUMS." \
+              --title "ErrataLens EL9 and SUSE clients (${COMMIT:0:12})" \
+              --notes "Unsigned EL9 and SUSE client RPMs from main commit $COMMIT. Download all files and run sha256sum -c SHA256SUMS." \
               erratalens-client-*.noarch.rpm SHA256SUMS
           fi
   collection:
@@ -170,7 +170,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: erratalens-client-el9
+          name: erratalens-client-rpms
           path: input
       - uses: actions/download-artifact@v4
         with:
@@ -182,6 +182,12 @@ jobs:
         run: |
           mkdir -m 755 site
           docker run --rm --network none -v "$PWD/input:/input:ro" -v "$PWD/site:/site" rpm-signer test
+      - name: Install the signed SUSE RPM and evaluate a test patch
+        run: |
+          for image in opensuse/leap:16.0 registry.suse.com/bci/bci-base:15.7 registry.suse.com/bci/bci-base:16.0; do
+            docker run --rm -v "$PWD/site:/site:ro" -v "$PWD/packaging:/checks:ro" \
+              "$image" bash /checks/test-zypp.sh
+          done
       - name: Install from the signed APT repository and check Debian and Ubuntu security coverage
         run: |
           for image in debian:12-slim debian:13-slim ubuntu:22.04 ubuntu:24.04 ubuntu:26.04; do
@@ -200,7 +206,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: erratalens-client-el9
+          name: erratalens-client-rpms
           path: input
       - uses: actions/download-artifact@v4
         with:
