@@ -1,0 +1,7 @@
+---
+- name: Collect ErrataLens reports over SSH
+  hosts: erratalens_agentless
+  gather_facts: false
+  become: true
+  roles:
+    - rorybricks.erratalens.collector

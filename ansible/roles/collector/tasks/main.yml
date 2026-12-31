@@ -1,0 +1,26 @@
+---
+- name: Collect security advisories without installing the agent
+  rorybricks.erratalens.scan:
+    repos: "{{ erratalens_repos }}"
+  register: erratalens_scan
+  no_log: true
+  when: not ansible_check_mode
+
+- name: Submit the host report from the controller
+  rorybricks.erratalens.submit:
+    server: "{{ erratalens_server_url }}"
+    label: "{{ inventory_hostname }}"
+    repos: "{{ erratalens_repos }}"
+    state_dir: "{{ erratalens_state_dir }}"
+    admin_password: "{{ erratalens_admin_password | default(omit) }}"
+    report: "{{ erratalens_scan.report }}"
+  delegate_to: localhost
+  become: false
+  register: erratalens_submission
+  no_log: true
+  when: not ansible_check_mode
+
+- name: Show assessment status
+  ansible.builtin.debug:
+    msg: "ErrataLens report for {{ inventory_hostname }}: {{ erratalens_submission.status }}"
+  when: not ansible_check_mode

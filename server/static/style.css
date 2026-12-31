@@ -47,7 +47,7 @@ button,.button:last-child{background:#08766f;color:white;border-color:#08766f}
 .symbol{width:29px;font-size:18px;text-align:center;border-radius:8px}
 .filters{padding:16px 20px;flex-wrap:wrap;gap:9px;font-size:13px}
 .filters input[type=search]{flex:2 1 190px}
-.filters select{flex:1 1 118px;max-width:210px}
+.filters select{flex:1 1 110px;max-width:210px}
 .tags{padding-left:0}
 .tags label{display:grid;gap:4px}
 .tags button{align-self:flex-end}

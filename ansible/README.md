@@ -1,12 +1,12 @@
 # ErrataLens deployment
 
 Use an Ansible Core 2.18 controller with SSH and sudo access to one EL9
-Podman 5 server and EL9 clients. The roles use built-in modules. Install the
+Podman 5 server and EL9 clients. Install the
 collection from the CI artifact or build from the repository root.
 
 ```bash
 bash ansible/check.sh
-ansible-galaxy collection install dist/rorybricks-erratalens-*.tar.gz
+ansible-galaxy collection install dist/rorybricks-erratalens-0.2.0.tar.gz
 cp ansible/inventory.example.yml inventory.yml
 ansible-vault create credentials.yml
 ```
@@ -47,3 +47,39 @@ registrations keep their server and checked repositories. If registration
 fails after token issuance, inspect and revoke the unused enrollment on the
 server before retrying. Back up existing configuration before adopting a
 manually provisioned installation.
+
+## Agentless collection
+
+Upgrade the ErrataLens server first. Use the CI collection artifact or
+`bash ansible/check.sh` as shown above. The build script bundles the same
+Python collector as the RPM. A direct Galaxy build of the source directory
+skips that step.
+
+Add SSH targets to `erratalens_agentless` in your inventory. Use a stable
+inventory name for each host and configure `erratalens_repos` as for the
+client role. Keep these hosts separate from `erratalens_clients` to avoid
+duplicate registrations. Targets need Python, DNF4, repository access and
+sudo privileges. Only the controller needs HTTPS access to ErrataLens.
+
+```bash
+# Enroll new hosts and submit their first reports
+ansible-playbook -i inventory.yml --ask-vault-pass -e @credentials.yml rorybricks.erratalens.collect
+# Repeat without the admin password after every host has enrolled
+ansible-playbook -i inventory.yml rorybricks.erratalens.collect
+```
+
+The role `rorybricks.erratalens.collector` runs a temporary Ansible module
+on each target. It returns scoped advisory data without the full installed
+package inventory. The controller registers the host and uploads the report.
+The task prints the stored coverage status, including partial or failed
+checks. An unreachable machine cannot submit and eventually appears stale.
+
+The default controller state directory is `~/.local/state/erratalens`.
+Set `erratalens_state_dir` to a persistent, private directory (0700) owned
+by the account running Ansible. Back it up securely. Each server URL and
+inventory name has a separate credential file (0600). Missing state with
+admin access creates a new host. Restore state before moving controllers.
+For AWX or AAP mount the same protected directory for every scheduled job.
+Keep the admin password out of recurring jobs. Use a trusted inventory and
+Vault for initial enrollment. If the repository scope changes, revoke the
+old registration, archive its state and enroll again.

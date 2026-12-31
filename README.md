@@ -112,3 +112,10 @@ GitHub Pages signing workflow and trust bootstrap. The separate GitHub
 Releases download above is unsigned. Use the [Ansible collection](ansible/README.md)
 to deploy the rootless server, configure the signed repository and enroll
 clients. CI builds the collection as the `erratalens-ansible` artifact.
+
+## Agentless reporting
+
+Use the [Ansible collector](ansible/README.md#agentless-collection) to
+report from SSH targets without installing an RPM or timer. The fleet
+dashboard can filter hosts by Agent or Ansible. Host history records
+the method of each attempt.

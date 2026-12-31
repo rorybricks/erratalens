@@ -70,7 +70,7 @@ def digest(value):
 def validate(raw, required, current):
     if not isinstance(raw, dict) or type(raw.get("schema_version")) is not int or raw["schema_version"] != 1:
         raise ValueError("Expected schema_version 1")
-    if set(raw)-{"schema_version","host_id","report_id","observed_at","os_id","os_version","arch","running_kernel","reboot_required","status","repos","advisories"}:
+    if set(raw)-{"schema_version","host_id","report_id","observed_at","os_id","os_version","arch","running_kernel","reboot_required","collection_method","status","repos","advisories"}:
         raise ValueError("Unexpected report fields")
     host = identifier(raw.get("host_id"), "host_id")
     report = identifier(raw.get("report_id"), "report_id")
@@ -83,6 +83,8 @@ def validate(raw, required, current):
     kernel = string(raw.get("running_kernel", "unknown"), "running_kernel", 256)
     if "reboot_required" in raw and type(raw["reboot_required"]) is not bool:
         raise ValueError("Invalid reboot hint")
+    if raw.get("collection_method", "agent") not in ("agent", "ansible"):
+        raise ValueError("Invalid collection method")
     declared = raw.get("status")
     if declared not in ("complete", "partial", "failed"):
         raise ValueError("Invalid status")
@@ -125,7 +127,9 @@ def validate(raw, required, current):
             raise ValueError("Conflicting severity for advisory")
         parsed["packages"].update(p); parsed["cves"].update(c)
     advisories = [dict(x,packages=sorted(x["packages"]),cves=sorted(x["cves"])) for x in sorted(normalized.values(),key=lambda x:x["id"])]
-    return dict(**({"reboot_required":raw["reboot_required"]} if "reboot_required" in raw else {}),schema_version=1,host_id=host,report_id=report,observed_at=stamp(observed),os_id=os_id,os_version=os_version,arch=arch,running_kernel=kernel,status=status,declared_status=declared,repos=[{"id":k,"state":v} for k,v in sorted(by_repo.items())],advisories=advisories)
+    # Preserve the stored fingerprint for retries of legacy reports.
+    optional = {k: raw[k] for k in ("reboot_required", "collection_method") if k in raw}
+    return dict(**optional, schema_version=1,host_id=host,report_id=report,observed_at=stamp(observed),os_id=os_id,os_version=os_version,arch=arch,running_kernel=kernel,status=status,declared_status=declared,repos=[{"id":k,"state":v} for k,v in sorted(by_repo.items())],advisories=advisories)
 
 def connect(path):
     conn=sqlite3.connect(path, timeout=10)
@@ -163,6 +167,12 @@ def ingest(db, host, raw, current):
         db.execute("INSERT INTO reports VALUES (?,?,?,?,?,?,?)",(host["id"],report["report_id"],report["observed_at"],stamp(current),report["status"],payload,fingerprint))
     return report["status"],201
 
+def collection_method(report):
+    if not report:
+        return "Unknown"
+    return "Ansible" if report.get("collection_method") == "ansible" else "Agent"
+
+
 def summary(db,host,current,stale_hours):
     attempt=latest(db,host["id"])
     goods=latest(db,host["id"],True,2)
@@ -180,7 +190,7 @@ def summary(db,host,current,stale_hours):
     current_check = not stale and a["status"] == "complete"
     compliance = ("Pending" if findings else "Compliant") if current_check else "Unknown"
     hint = detail.get("reboot_required") if not stale else None
-    return dict(team=tags["team"] if tags else "", environment=tags["environment"] if tags else "",
+    return dict(method=collection_method(detail), team=tags["team"] if tags else "", environment=tags["environment"] if tags else "",
         compliance=compliance, reboot={True:"Required", False:"No", None:"Unknown"}[hint], id=host["id"],label=host["label"],status=a["status"] if a else "never",
         stale=stale,observed=a["observed"] if a else None,received=a["received"] if a else None,
         good_at=good["observed"] if good else None,good_received=good["received"] if good else None,
@@ -260,8 +270,15 @@ def create_app(config=None):
         host=db().execute("SELECT * FROM hosts WHERE id=?",(host_id,)).fetchone()
         if not host: abort(404)
         item=summary(db(),host,app.config["NOW"](),app.config["STALE_HOURS"])
-        history=db().execute("SELECT observed,received,status FROM reports WHERE host_id=? ORDER BY observed DESC LIMIT 20",(host_id,)).fetchall()
-        return render_template("host.html",h=item,token=tag_token(host_id),history=history,demo=app.config["DEMO"])
+        rows = db().execute(
+            "SELECT observed, received, status, json_extract(payload, '$.collection_method') AS collection_method "
+            "FROM reports WHERE host_id=? ORDER BY observed DESC LIMIT 20", (host_id,))
+        history = []
+        for row in rows:
+            attempt = dict(row)
+            attempt["method"] = collection_method(attempt)
+            history.append(attempt)
+        return render_template("host.html", h=item, token=tag_token(host_id), history=history, demo=app.config["DEMO"])
     @app.post("/api/v1/register")
     def register_api():
         # One-time, expiring credential is issued by an administrator.
@@ -415,6 +432,7 @@ def create_app(config=None):
                 db().execute("INSERT OR IGNORE INTO host_tags VALUES (?,?,?)",
                     (hid, "Platform" if hid in ("demo-db","demo-worker") else "Apps",
                      "Staging" if hid == "demo-lab" else "Production"))
+            raw["collection_method"] = "ansible" if hid in ("demo-db", "demo-lab") else "agent"
             raw["reboot_required"] = hid == "demo-web"
             if pending:
                 for index, severity in enumerate(SEVERITIES[:4]):

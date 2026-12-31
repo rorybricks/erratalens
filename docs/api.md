@@ -80,3 +80,9 @@ Reports may include the optional boolean `reboot_required`. Omit it when the
 collector cannot determine reboot status. Stale reports and missing values
 display as unknown. The latest attempt supplies this hint independently of
 the last complete advisory snapshot.
+
+Reports accept an optional `collection_method` of `agent` or `ansible`.
+Omitted values identify existing agent reports. Hosts with no reports
+show Unknown. The fleet table, filter and exports use the latest attempt,
+even when advisories come from an older complete check. The method is
+reported by the sender and is never used for authorization.

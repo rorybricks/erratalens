@@ -14,3 +14,6 @@ all:
           erratalens_repos:
             - rhel-9-for-x86_64-baseos-rpms
             - rhel-9-for-x86_64-appstream-rpms
+    erratalens_agentless:
+      hosts:
+        worker.example.org:

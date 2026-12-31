@@ -15,6 +15,7 @@ def fleet_view(hosts, args, severities):
         "compliance": ("Compliant", "Pending", "Unknown"),
         "reboot": ("Required", "No", "Unknown"),
         "severity": severities,
+        "method": ("Agent", "Ansible", "Unknown"),
     }
     filters = {k: args[k].strip() for k in (*options, "q") if args.get(k, "").strip()}
     query = filters.get("q", "").casefold()
@@ -24,7 +25,7 @@ def fleet_view(hosts, args, severities):
     compliant = sum(h["compliance"] == "Compliant" for h in scope)
     selected = []
     for h in scope:
-        if any(h[k] != filters.get(k, h[k]) for k in ("reboot", "compliance")):
+        if any(h[k] != filters.get(k, h[k]) for k in ("reboot", "compliance", "method")):
             continue
         host_match = any(query in h[k].casefold() for k in ("label", "id"))
         matches = [a for a in h["findings"]
@@ -47,12 +48,12 @@ def csv_report(view):
     out = io.StringIO(newline="")
     writer = csv.writer(out)
     writer.writerow(["Generated UTC", "Source", "Host ID", "Host", "Group", "Environment",
-                     "OS", "Latest status", "Freshness", "Compliance", "Reboot", "Last complete UTC",
+                     "OS", "Collection method", "Latest status", "Freshness", "Compliance", "Reboot", "Last complete UTC",
                      "Advisory", "Severity", "CVEs", "Packages"])
     for h in view["hosts"]:
         for a in h["matches"] or [{}]:
             row = [view["generated"], "Demo" if view["demo"] else "Fleet", h["id"], h["label"],
-                   h["team"], h["environment"], h["os"], h["status"],
+                   h["team"], h["environment"], h["os"], h["method"], h["status"],
                    "Stale / missing" if h["stale"] else "Recent", h["compliance"], h["reboot"],
                    h["good_at"] or "Never", a.get("id", ""), a.get("severity", ""),
                    ", ".join(a.get("cves", [])), ", ".join(a.get("packages", []))]
@@ -97,7 +98,7 @@ def pdf_report(view):
             pdf.showPage()
             y = page()
         line(f'{h["label"]} ({h["id"]})  /  {h["team"] or "-"}  /  {h["environment"] or "-"}', True)
-        line(f'{h["os"]}  |  {h["status"]} {"(stale or missing)" if h["stale"] else ""}  |  Compliance: {h["compliance"]}  |  Reboot: {h["reboot"]}')
+        line(f'{h["os"]}  |  {h["method"]}  |  {h["status"]} {"(stale or missing)" if h["stale"] else ""}  |  Compliance: {h["compliance"]}  |  Reboot: {h["reboot"]}')
         line("Last complete UTC: " + (h["good_at"] or "Never"))
         for a in h["matches"]:
             line(f'{a["severity"]}  |  {a["id"]}  |  {", ".join(a["cves"]) or "No CVEs reported"}')
