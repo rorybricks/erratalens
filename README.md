@@ -2,6 +2,18 @@
 
 A lightweight, self-hosted dashboard for pending Linux security advisories and collection health.
 
+## Screenshots
+
+The [local demo](#quick-local-demo) shows four fictional hosts. The fleet overview highlights pending advisories, incomplete reports and hosts that need a reboot.
+
+[![Fleet overview showing one compliant host, one with pending updates and two with unknown compliance](docs/screenshots/fleet.png)](docs/screenshots/fleet.png)
+
+Select a host to inspect its inventory and pending advisories. Click either screenshot to view it at full size.
+
+| Host overview | Pending advisories |
+| --- | --- |
+| [![Web VM inventory showing a kernel mismatch and required reboot](docs/screenshots/host.png)](docs/screenshots/host.png) | [![Web VM advisories with vendor severity, affected packages and CVE IDs](docs/screenshots/advisories.png)](docs/screenshots/advisories.png) |
+
 ## Status — v0.1.0 development
 
 The initial Flask/SQLite server and Python agent share a versioned report API. The synthetic demo runs without an AlmaLinux host. DNF4 collection targets AlmaLinux 8, 9 and 10; actual repository/metadata behavior and RPM packaging must be validated on each version before claiming support.
