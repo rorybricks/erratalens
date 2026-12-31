@@ -22,6 +22,96 @@ class AppTests(unittest.TestCase):
         fields["token"] = re.search(r'name="token" value="([^"]+)"', html)[1]
         return self.client.post(path, headers=self.admin, data=fields)
 
+    def backup_target(self):
+        return create_app(dict(TESTING=True, DATABASE=str(Path(self.temp.name) / "new.db"),
+                               ADMIN_PASSWORD=self.app.config["ADMIN_PASSWORD"], NOW=lambda: self.clock))
+
+    def backup_token(self, client, action):
+        page = client.get("/backup", headers=self.admin).get_data(as_text=True)
+        form = page.split(f'action="/backup/{action}"')[1]
+        return re.search(r'name="token" value="([^"]+)"', form)[1]
+
+    def test_backup_web_migration(self):
+        import backup
+        self.assertEqual(self.send().status_code, 201)
+        pending = self.client.post("/api/v1/enrollments", headers=self.admin,
+                                   json=dict(label="Pending", repos=["baseos"])).json
+        self.management_post("/hosts", label="Temporary", repos="baseos")
+        self.management_post("/hosts/lab/archive")
+        with connect(self.path) as db:
+            db.execute("INSERT INTO host_tags VALUES ('lab','Ops','Production')")
+            db.execute("INSERT INTO patch_policy VALUES ('Critical',2)")
+        token = self.backup_token(self.client, "export")
+        with self.client.post("/backup/export", headers=self.admin, data=dict(token=token)) as download:
+            self.assertEqual(download.status_code, 200)
+            self.assertIn(".elbackup", download.headers["Content-Disposition"])
+            data = download.data
+            self.assertEqual(download.content_length, len(data))
+        for secret in (self.token, pending["registration_token"], self.app.config["ADMIN_PASSWORD"]):
+            self.assertNotIn(secret.encode(), data)
+
+        target = self.backup_target()
+        client = target.test_client()
+        token = self.backup_token(client, "import")
+        def restore(content, confirm="yes"):
+            return client.post("/backup/import", headers=self.admin, data=dict(
+                token=token, confirm=confirm, backup=(io.BytesIO(content), "move.elbackup")))
+
+        self.assertEqual(restore(data, "no").status_code, 400)
+        for invalid in (b"not a backup", data[:-1], data + b"x", data.replace(b"Lab VM", b"Bad VM")):
+            self.assertEqual(restore(invalid).status_code, 400)
+            with connect(target.config["DATABASE"]) as db:
+                self.assertTrue(backup.empty(db))
+        self.assertEqual(restore(data).status_code, 303)
+        self.assertEqual(restore(data).status_code, 409)
+        with connect(self.path) as src, connect(target.config["DATABASE"]) as dst:
+            for table in backup.TABLES:
+                query = f"SELECT * FROM {table}"
+                self.assertEqual(src.execute(query).fetchall(), dst.execute(query).fetchall(), table)
+        self.assertEqual(client.post("/api/v1/reports", headers=self.auth, json=self.raw).status_code, 200)
+        self.assertEqual(client.post("/api/v1/reports", headers=self.auth, json=self.next()).status_code, 201)
+        response = client.post("/api/v1/register", headers={"Authorization":"Bearer " + pending["registration_token"]},
+                               json=dict(schema_version=1, agent_version="0.1.0"))
+        self.assertEqual(response.status_code, 201)
+
+    def test_backup_cli_and_revocation(self):
+        self.assertEqual(self.send().status_code, 201)
+        self.management_post("/hosts/lab/revoke")
+        result = self.app.test_cli_runner().invoke(args=["export-backup"])
+        self.assertEqual(result.exit_code, 0)
+        target = self.backup_target()
+        runner = target.test_cli_runner()
+        self.assertEqual(runner.invoke(args=["import-backup"], input=result.stdout_bytes[:-20]).exit_code, 1)
+        restore = runner.invoke(args=["import-backup"], input=result.stdout_bytes)
+        self.assertEqual(restore.exit_code, 0, restore.output)
+        self.assertEqual(runner.invoke(args=["import-backup"], input=result.stdout_bytes).exit_code, 1)
+        self.assertEqual(target.test_client().post("/api/v1/reports", headers=self.auth, json=self.next()).status_code, 401)
+
+    def test_backup_web_supports_larger_files_than_reports(self):
+        target = self.backup_target().test_client()
+        token = self.backup_token(target, "import")
+        data = b"x" * (2 * 1024 * 1024 + 1)
+        result = target.post("/backup/import", headers=self.admin, data=dict(
+            token=token, confirm="yes", backup=(io.BytesIO(data), "invalid.elbackup")))
+        self.addCleanup(result.request.input_stream.close)
+        self.assertEqual(result.status_code, 400)
+        self.assertIn(b"Invalid, damaged or incompatible backup", result.data)
+        self.assertEqual(target.post("/api/v1/reports", data=data, content_type="application/json").status_code, 413)
+
+    def test_backup_access(self):
+        self.assertEqual(self.client.get("/backup").status_code, 401)
+        for path in ("/backup/import", "/backup/export"):
+            self.assertEqual(self.client.post(path).status_code, 401)
+            self.assertEqual(self.client.post(path, headers=self.admin).status_code, 403)
+        target = self.backup_target().test_client()
+        token = self.backup_token(target, "export")
+        self.assertEqual(target.post("/backup/import", headers=self.admin, data=dict(token=token)).status_code, 403)
+        self.app.config["DEMO"] = True
+        self.assertEqual(self.client.get("/backup").status_code, 403)
+        self.assertEqual(self.client.post("/backup/export", data=dict(token=token)).status_code, 403)
+        for action in ("import-backup", "export-backup"):
+            self.assertEqual(self.app.test_cli_runner().invoke(args=[action]).exit_code, 1)
+
     def test_site_icons_without_dashboard_credentials(self):
         page = self.client.get("/", headers=self.admin)
         self.assertIn(b'rel="icon" type="image/png" sizes="32x32" href="/favicon.png"', page.data)
