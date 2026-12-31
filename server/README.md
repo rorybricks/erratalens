@@ -118,6 +118,29 @@ filters apply to `/advisories.csv`, for example
 `/advisories.csv?q=CVE-2099-0010&severity=Critical&os=almalinux%2010`.
 Both routes use the same access controls as the fleet dashboard.
 
+## Compliance history
+
+Open **History** at `/history` for the last 7, 30 (default) or 90 UTC days.
+Filter by group and environment, then use **Export CSV** to download the
+daily counts and compliance rates. The same filters work on
+`/history.csv?days=30&team=Apps&environment=Production`.
+
+Each past day uses the last report received by the end of that UTC day.
+Today reflects the current time. Delayed reports enter the chart on the
+day they arrive. Both the observation and receipt must meet the configured
+freshness window. A missing, stale, failed or partial latest check counts
+as unknown, even when a previous complete check showed no pending updates.
+
+Compliance is the percentage of all registered hosts in scope that had a
+fresh, complete check with no pending advisories. A host enters the count
+on its registration day. The rate is blank on days with no hosts. The
+server stores only current group and environment tags, so retagging a host
+changes which filtered views include its earlier reports.
+
+The server reconstructs history from stored reports and creates a receipt
+time index at startup. No new client or scheduled task is required. Fresh
+demo databases include a month of synthetic daily checks.
+
 ## Host details
 
 Select a host to review the Overview, Advisories, Packages, Repositories

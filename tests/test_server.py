@@ -38,6 +38,69 @@ class AppTests(unittest.TestCase):
         report.update(report_id="r"+str(self.clock.hour)+str(self.clock.minute),observed_at=stamp(self.clock))
         report.update(kw)
         return report
+    def history_rows(self, **filters):
+        response = self.client.get("/history.csv", headers=self.admin, query_string=filters)
+        self.assertEqual(response.status_code, 200)
+        return list(csv.DictReader(io.StringIO(response.get_data(as_text=True))))
+
+    def test_history_access_period_and_registration(self):
+        for endpoint in ("/history", "/history.csv"):
+            self.assertEqual(self.client.get(endpoint).status_code, 401)
+            self.assertEqual(self.client.get(endpoint + "?days=999", headers=self.admin).status_code, 400)
+        rows = self.history_rows()
+        self.assertEqual(len(rows), 30)
+        self.assertEqual(rows[-2]["Hosts"], "0")
+        self.assertEqual(rows[-2]["Compliance %"], "")
+        self.assertEqual(rows[-1]["Unknown"], "1")
+        self.assertEqual(rows[-1]["Compliance %"], "0")
+        self.assertEqual(len(self.history_rows(days=90)), 90)
+        html = self.client.get("/history", headers=self.admin).data
+        self.assertIn(b"Compliance rate", html)
+        self.assertIn(b"Daily breakdown", html)
+
+    def test_history_snapshot_and_late_report(self):
+        self.assertEqual(self.send().status_code, 201)
+        self.clock += timedelta(hours=13)
+        late = dict(self.raw, report_id="late", advisories=[],
+                    observed_at=stamp(self.clock-timedelta(hours=2)))
+        self.assertEqual(self.send(late).status_code, 201)
+        yesterday, today = self.history_rows(days=7)[-2:]
+        self.assertEqual(yesterday["Date UTC"], "2026-01-01")
+        self.assertEqual(yesterday["Pending"], "1")
+        self.assertEqual(today["Compliance %"], "100")
+        self.assertEqual(self.send(self.next(status="failed", repos=[], advisories=[])).status_code, 201)
+        self.assertEqual(self.history_rows()[-1]["Unknown"], "1")
+        self.assertEqual(self.state()["compliance"], "Unknown")
+
+    def test_history_staleness_and_coverage(self):
+        self.send(dict(self.raw, advisories=[]))
+        self.clock += timedelta(hours=24)
+        self.assertEqual(self.history_rows()[-1]["Compliant"], "1")
+        self.clock += timedelta(microseconds=1)
+        self.assertEqual(self.history_rows()[-1]["Unknown"], "1")
+        self.send(dict(self.raw, report_id="delayed", observed_at=stamp(self.clock-timedelta(hours=23))))
+        self.clock += timedelta(hours=2)
+        self.assertEqual(self.history_rows()[-1]["Unknown"], "1")
+        self.send(self.next(advisories=[], repos=[{"id":"baseos","state":"fresh"}]))
+        self.assertEqual(self.history_rows()[-1]["Unknown"], "1")
+
+    def test_history_current_tags_and_csv(self):
+        self.send(dict(self.raw, advisories=[]))
+        self.clock += timedelta(days=1)
+        with connect(self.path) as db:
+            db.execute("INSERT INTO hosts VALUES (?,?,?,?,?)",
+                       ("extra","Extra","[]",None,stamp(self.clock)))
+            db.execute("INSERT INTO host_tags VALUES (?,?,?)", ("lab", "=Apps", "Production"))
+        rows = self.history_rows(days=7)
+        self.assertEqual(len(rows), 7)
+        self.assertEqual(rows[-2]["Hosts"], "1")
+        self.assertEqual(rows[-1]["Compliance %"], "50")
+        filtered = self.history_rows(team="=Apps", environment="Production")
+        self.assertEqual(filtered[-2]["Hosts"], "1")
+        self.assertEqual(filtered[-1]["Compliance %"], "100")
+        self.assertEqual(filtered[-1]["Group"], "'=Apps")
+        self.assertEqual(self.history_rows(team="=Apps", environment="Lab")[-1]["Hosts"], "0")
+
     def advisory_rows(self, **filters):
         response = self.client.get("/advisories.csv", headers=self.admin, query_string=filters)
         self.assertEqual(response.status_code, 200)

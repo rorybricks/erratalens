@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{% block title %}ErrataLens{% endblock %}</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
 <body><header><a class="brand" href="{{ url_for('dashboard') }}">
 <svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="#68e4ce" stroke-width="2.6"><path d="M16 2 29 7v9q0 10-13 16Q3 26 3 16V7Z"/><circle cx="15" cy="15" r="5"/><path d="m19 19 5 5"/></svg>ErrataLens</a>
-<nav class="sections" aria-label="Main"><a href="{{ url_for('dashboard') }}"{% if request.endpoint == "dashboard" %} aria-current="page"{% endif %}>Fleet</a><a href="{{ url_for('advisory_explorer') }}"{% if request.endpoint == "advisory_explorer" %} aria-current="page"{% endif %}>Advisories</a></nav>
+<nav class="sections" aria-label="Main"><a href="{{ url_for('dashboard') }}"{% if request.endpoint == "dashboard" %} aria-current="page"{% endif %}>Fleet</a><a href="{{ url_for('advisory_explorer') }}"{% if request.endpoint == "advisory_explorer" %} aria-current="page"{% endif %}>Advisories</a><a href="{{ url_for('history') }}"{% if request.endpoint == 'history' %} aria-current="page"{% endif %}>History</a></nav>
 {% if demo %}<span class="version">Demo · Synthetic host reports only</span>{% endif %}</header>
 <main>{% block content %}{% endblock %}</main>
 <footer>Compliance requires a fresh, complete check with no pending security advisories in checked repositories. It does not establish overall host security.</footer></body></html>
