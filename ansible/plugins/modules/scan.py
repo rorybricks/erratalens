@@ -10,6 +10,7 @@ def main():
         repos=dict(type="list", elements="str", required=True),
         collect_inventory=dict(type="bool", default=True),
         include_network=dict(type="bool", default=False),
+        include_rpms=dict(type="bool", default=False),
         vendor_advisories=dict(type="bool", default=True),
     ))
     try:

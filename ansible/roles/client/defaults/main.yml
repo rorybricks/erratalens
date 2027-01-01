@@ -6,6 +6,8 @@ erratalens_repos: >-
   {{ [host.distribution | lower ~ '-security'] }}
   {%- elif host.distribution == 'Fedora' -%}
   {{ ['updates'] }}
+  {%- elif host.distribution == 'OracleLinux' -%}
+  {{ ['ol' ~ host.distribution_major_version ~ '_baseos_latest', 'ol' ~ host.distribution_major_version ~ '_appstream'] }}
   {%- elif host.distribution in ['Rocky', 'CentOS'] -%}
   {{ ['baseos', 'appstream'] }}
   {%- elif host.distribution == 'openSUSE Leap' -%}
@@ -19,4 +21,5 @@ erratalens_repos: >-
 erratalens_package_state: present
 erratalens_collect_inventory: true
 erratalens_include_network: false
+erratalens_include_rpms: false
 erratalens_vendor_advisories: true

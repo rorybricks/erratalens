@@ -150,7 +150,7 @@ disable its timer, revoke it on the server, remove any staged registration
 token and then run `sudo erratalens-client --unregister` locally.
 Local unregister alone does not revoke credentials.
 
-To inspect locally with no server, run `sudo erratalens-client --json --repo baseos --repo appstream --repo extras` (replace IDs with the intended scope). Output includes local package inventory for review; only structured advisory reports and configured host facts are uploaded. An unsupported or unrecognized collection result never implies that the system is clean.
+To inspect locally with no server, run `sudo erratalens-client --json --repo baseos --repo appstream --repo extras` (replace IDs with the intended scope). Output includes local package inventory for review; installed RPM upload is disabled unless explicitly enabled. An unsupported or unrecognized collection result never implies that the system is clean.
 
 <a id="dnf"></a>
 ## Fedora, CentOS Stream and Rocky Linux
@@ -241,6 +241,7 @@ defaults, including on hosts with an existing configuration.
 [inventory]
 enabled = true
 include_network = false
+include_rpms = false
 ```
 
 Set `include_network = true` to report the hostname and up to 32 global-scope
@@ -253,3 +254,18 @@ setting. Inspect the next report locally with
 Inventory probes are best effort. Missing utilities or unsupported DNF
 history formats leave fields unknown. A kernel difference alone does not
 set the reboot indicator.
+
+## Installed RPM reporting
+
+Upgrade the server first, then install RPM release 0.1.0-11 or later.
+In `/etc/erratalens/client.conf`, set `include_rpms = true` under the existing
+`[inventory]` section with `enabled = true`. The next scheduled report
+includes RPM names, epochs, versions, releases and architectures. Run
+`sudo erratalens-client --upload` to send a report immediately.
+
+The setting defaults to false. It applies to RPM systems, including SUSE,
+and leaves APT collection unchanged. Inventory excludes GPG keys.
+If the RPM query fails or the full list would exceed the report limits,
+the collector omits it and continues sending repository results. Older
+reports and backups retain previously submitted inventories. See the
+[server guide](../server/README.md#rpm-vendor-assessment) for channel setup.

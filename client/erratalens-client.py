@@ -577,6 +577,9 @@ def default_repos(info, arch):
         return [info["ID"] + "-security"]
     if info.get("ID") == "fedora":
         return ["updates"]
+    if info.get("ID") == "ol":
+        major = info.get("VERSION_ID", "").split(".")[0]
+        return ["ol"+major+"_baseos_latest", "ol"+major+"_appstream"]
     if info.get("ID") in ("rocky", "centos"):
         return ["baseos", "appstream"]
     if info.get("ID") == "rhel":
@@ -690,14 +693,14 @@ def inventory(include_network=False, apt_based=False, zypp=False, dnf5=False):
     return data
 
 
-def build_report(host_id, repos, checker=None, *, collect_inventory=True, include_network=False, vendor_advisories=True):
+def build_report(host_id, repos, checker=None, *, collect_inventory=True, include_network=False, vendor_advisories=True, include_rpms=False):
     repos=valid_repos(repos)
     info=os_info()
     coverage=[]; findings=[]
     distro = info.get("ID")
     major = info.get("VERSION_ID", "").split(".")[0]
     fedora = distro == "fedora" and bool(re.fullmatch(r"[0-9]{2}", major)) and int(major) >= 42
-    supported = (fedora or (distro in ("almalinux", "rhel", "rocky") and major in ("8", "9", "10"))
+    supported = (fedora or (distro in ("almalinux", "rhel", "rocky", "ol") and major in ("8", "9", "10"))
                  or (distro == "centos" and major in ("9", "10")))
     zypp = distro in SUSE_IDS and info.get("VERSION_ID", "").split(".")[0] in ("15", "16")
     suite = APT_SUITES.get(distro, {}).get(info.get("VERSION_ID"))
@@ -724,7 +727,7 @@ def build_report(host_id, repos, checker=None, *, collect_inventory=True, includ
     if status=="partial" and fresh==len(repos):
         # Server respects declared partial status even when every repo was contacted.
         pass
-    return dict(schema_version=1,host_id=host_id,report_id=str(uuid.uuid4()),
+    report = dict(schema_version=1,host_id=host_id,report_id=str(uuid.uuid4()),
                 observed_at=timestamp(),os_id=info.get("ID","unknown"),
                 os_version=info.get("VERSION_ID","unknown"),arch=platform.machine(),
                 running_kernel=platform.release(),status=status,repos=coverage,
@@ -733,6 +736,19 @@ def build_report(host_id, repos, checker=None, *, collect_inventory=True, includ
                 **(zypp_reboot() if zypp else {}),
                 **({"reboot_required": True} if suite and Path("/run/reboot-required").is_file() else {}),
                 advisories=[dict(row,packages=sorted(row["packages"]),cves=sorted(row["cves"])) for _,row in sorted(merged.items())])
+
+    if collect_inventory and include_rpms and (supported or zypp):
+        try:
+            packages = [p for p in installed_packages() if p["name"] != "gpg-pubkey"]
+            if packages and len(packages) <= 15000:
+                report["rpms"] = packages
+                if len(json.dumps(report)) > 2 * 1024 * 1024 - 512:
+                    del report["rpms"]
+        except (ValueError, OSError, subprocess.SubprocessError):
+            pass
+        if "rpms" not in report:
+            print("RPM inventory unavailable or exceeds report limit", file=sys.stderr)
+    return report
 
 
 def installed_packages():
@@ -842,13 +858,14 @@ def main():
     cfg.read(args.config)
     options = dict(vendor_advisories=cfg.getboolean("apt", "vendor_advisories", fallback=True),
                    collect_inventory=cfg.getboolean("inventory", "enabled", fallback=True),
+                   include_rpms=cfg.getboolean("inventory", "include_rpms", fallback=False),
                    include_network=cfg.getboolean("inventory", "include_network", fallback=False))
     if args.json:
         repos=args.repo or state.get("required_repos") or default_repos(os_info(), platform.machine())
         report=build_report(state.get("system_id","local-preview"),repos, **options)
         # The local preview has a stable key. The upload API accepts only booleans.
         report.setdefault("reboot_required", None)
-        # Full package inventory is for local inspection only, never sent to server.
+        # The local preview wrapper is never uploaded.
         print(json.dumps({"report":report,"local_installed_packages":installed_packages()},indent=2))
         return
     base=cfg.get("server","url")

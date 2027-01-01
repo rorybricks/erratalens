@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from urllib.request import Request, urlopen
 
 import ijson
+import rpm_vendor
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS exposure (
@@ -94,13 +95,17 @@ def nvd(wanted):
 SOURCES = {"CISA KEV": kev, "FIRST EPSS": epss, "NVD CVSS": nvd}
 
 
-def targets(db):
+def targets(db, configured=None):
     rows = db.execute("""SELECT r.payload FROM active_hosts h JOIN reports r ON r.rowid=(
         SELECT rowid FROM reports WHERE host_id=h.id AND status='complete'
         ORDER BY observed DESC LIMIT 1)""")
     year = datetime.now(timezone.utc).year
-    return {cve for row in rows for a in json.loads(row[0])["advisories"] for cve in a["cves"]
-            if re.fullmatch(r"CVE-[0-9]{4}-[0-9]{4,}", cve) and 1999 <= int(cve[4:8]) <= year}
+    wanted = {cve for row in rows for a in json.loads(row[0])["advisories"] for cve in a["cves"]}
+    for _, report in rpm_vendor.active_reports(db):
+        assessment = rpm_vendor.assessment(db, report, False, configured or {})
+        wanted.update(cve for f in assessment["findings"] for cve in f["cves"])
+    return {cve for cve in wanted if re.fullmatch(r"CVE-[0-9]{4}-[0-9]{4,}", cve)
+            and 1999 <= int(cve[4:8]) <= year}
 
 
 def cached(db, local):
@@ -127,7 +132,7 @@ def running(job, now):
     return bool(job and job["finished"] is None and job["started"] > now - LEASE)
 
 
-def refresh(db, manual=False):
+def refresh(db, manual=False, configured=None):
     now = int(time.time())
     with db:
         db.execute("BEGIN IMMEDIATE")
@@ -136,7 +141,12 @@ def refresh(db, manual=False):
             return
         db.execute("INSERT OR REPLACE INTO feed_job VALUES(1,?,NULL)", (now,))
     try:
-        wanted = targets(db)
+        channels = rpm_vendor.active_sources(db, configured or {})
+        for source in channels:
+            rpm_vendor.sync(db, source)
+        wanted = targets(db, configured)
+        if not wanted and channels:
+            return
         if not wanted:
             with db:
                 db.execute("DELETE FROM feed_job WHERE started=?", (now,))
@@ -172,7 +182,7 @@ def start(app, connect, manual=False):
         while True:
             try:
                 with closing(connect(app.config["DATABASE"])) as db:
-                    refresh(db, manual)
+                    refresh(db, manual, app.config["RPM_CHANNELS"])
             except Exception:
                 app.logger.exception("Feed refresh failed")
             if manual:
@@ -182,7 +192,7 @@ def start(app, connect, manual=False):
     threading.Thread(target=worker, daemon=True, name="feed-refresh").start()
 
 
-def status(db):
+def status(db, configured=None):
     now = int(time.time())
     job = db.execute("SELECT * FROM feed_job").fetchone()
     rows = {r["source"]: r for r in db.execute("SELECT * FROM feed_status")}
@@ -194,4 +204,5 @@ def status(db):
         feeds.append(dict(name=name, count=counts.get(name, 0), error=record and record["error"],
                           stale=last and now - last > DAY + 600,
                           last=datetime.fromtimestamp(last, timezone.utc).strftime("%Y-%m-%d %H:%M") if last else "Never"))
-    return dict(feeds=feeds, running=running(job, now), target_count=len(targets(db)))
+    return dict(feeds=feeds, running=running(job, now), target_count=len(targets(db, configured)),
+                channels=rpm_vendor.channel_status(db, configured or {}))

@@ -53,7 +53,7 @@ class AccountTests(unittest.TestCase):
     def test_viewer_boundaries_and_enrollment(self):
         self.create()
         self.assertEqual(self.login(self.client).status_code, 303)
-        for path in ("/", "/risk", "/risk.csv", "/risk.pdf", "/history.csv", "/advisories", "/notifications.json", "/sla"):
+        for path in ("/", "/vendor", "/risk", "/risk.csv", "/risk.pdf", "/history.csv", "/advisories", "/notifications.json", "/sla"):
             self.assertEqual(self.client.get(path).status_code, 200, path)
         self.assertNotIn("Manage hosts", self.client.get("/").text)
         for path in ("/intelligence", "/users", "/users/alex/reset", "/backup", "/hosts"):

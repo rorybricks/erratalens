@@ -120,7 +120,19 @@ for advisories. Omitting inventory hides earlier values from the current
 view. It does not erase historical reports.
 
 Hostname and IP addresses require explicit opt-in. The collector does not
-upload hardware serials, MAC addresses, machine IDs or the full RPM list.
+upload hardware serials, MAC addresses or machine IDs.
+
+RPM systems can opt in to a top-level `rpms` field on report submission.
+It is independent of repository status. The server validates each entry's
+exact five fields. Each string must be printable ASCII of 1–256 characters.
+The epoch must be an unsigned 32-bit integer, using 0 for an absent epoch.
+The list must contain 1–15,000 entries within the 2 MiB request limit.
+Omit the field for unavailable or disabled inventory. Only the most recent
+attempt supplies inventory for [vendor comparisons](../server/README.md#rpm-vendor-assessment).
+
+```json
+{"rpms":[{"name":"xz-libs","epoch":0,"version":"5.2.5","release":"7.el9","arch":"x86_64"}]}
+```
 
 Debian 12 and 13 use `repos: ["debian-security"]` for enrollment.
 Ubuntu 22.04, 24.04 and 26.04 LTS use `repos: ["ubuntu-security"]`.

@@ -23,7 +23,7 @@ CREATE INDEX IF NOT EXISTS login_user ON login_sessions(username);
 """
 USERNAME = re.compile(r"[a-z][a-z0-9._-]{0,47}")
 ROLES = {"viewer": "Read-only", "admin": "Administrator"}
-READ_ONLY = {"dashboard", "risk_dashboard", "host_detail", "history", "history_csv", "advisory_explorer",
+READ_ONLY = {"dashboard", "vendor_overview", "risk_dashboard", "host_detail", "history", "history_csv", "advisory_explorer",
              "advisory_csv", "notifications", "notification_state", "patch_sla", "static"}
 PUBLIC = {"report_api", "register_api", "health", "site_icon"}
 LIFETIME = timedelta(hours=12)

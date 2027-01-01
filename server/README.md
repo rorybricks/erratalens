@@ -60,7 +60,7 @@ For manual administration the server CLI remains available:
 flask --app app create-enrollment --label 'Lab VM' --repo baseos --repo appstream --repo extras
 ```
 
-Adjust repository IDs to the intended checked repositories on your host; confirm with DNF. The command displays the random host ID and a registration token once, valid 24 hours by default. Keep the token out of Git and logs; securely transfer it into `/etc/erratalens/registration.token` (mode 0600) on that machine. The agent exchanges it for a distinct report credential and receives the checked repo list. Reuse is rejected. No raw machine ID or complete RPM list is uploaded.
+Adjust repository IDs to the intended checked repositories on your host; confirm with DNF. The command displays the random host ID and a registration token once, valid 24 hours by default. Keep the token out of Git and logs; securely transfer it into `/etc/erratalens/registration.token` (mode 0600) on that machine. The agent exchanges it for a distinct report credential and receives the checked repo list. Reuse is rejected. Registration omits machine IDs and installed packages. RPM inventory in reports requires explicit opt-in.
 
 To disable an existing or pending enrollment:
 
@@ -219,6 +219,91 @@ per host and advisory. The separate reboot hint does not affect compliance.
 Upgrade the server before installing the updated client. Older servers
 reject the optional reboot field. Existing clients continue to work and
 show unknown reboot status.
+
+## RPM vendor assessment
+
+Use this check when an internal mirror might lag its upstream. A repository
+check can report zero updates even though a vendor has published fixes.
+
+1. Upgrade the server. The container includes native RPM comparison support.
+   For a manual installation install the OS `rpm` package (including
+   `librpmio`) and update the Python environment from `requirements.txt`.
+2. Enable [agent RPM inventory](../client/README.md#installed-rpm-reporting)
+   or [Ansible collection](../ansible/README.md#server-side-rpm-assessment).
+   Only opt in where policy permits storing full software inventories in
+   report history and backups. Plan for the additional database growth.
+3. After the first upload select **Intelligence → Refresh feeds** or wait
+   for the daily sync. The server downloads RPM-MD security updateinfo and
+   checks the compressed file against the SHA-2 checksum in `repomd.xml`.
+   Bulk requests reveal the selected product, release and architecture.
+   The server sends no package list or host identifiers to vendors.
+4. Open **Fleet → RPM vendor assessment** or select a host. Each row
+   identifies an advisory, package, architecture, installed and fixed EVR,
+   vendor severity and CVEs. Matched CVEs participate in the existing
+   CVSS, KEV and EPSS synchronization.
+
+### Choosing trusted channels
+
+| Platform | Default reference repositories |
+| --- | --- |
+| AlmaLinux and Rocky Linux 8–10 | Current major-release BaseOS and AppStream |
+| Oracle Linux 8–10 | BaseOS Latest and AppStream |
+| Fedora 42+ | Release updates on the Fedora download server |
+| RHEL, SLES, openSUSE, CentOS Stream and pinned channels | Configure matching RPM-MD sources explicitly |
+
+The public defaults use `repo.almalinux.org`, `dl.rockylinux.org`,
+`yum.oracle.com` and `dl.fedoraproject.org`. Availability depends on release
+lifecycle and architecture. Third-party repositories, Oracle UEK and
+subscription-only channels require separate coverage.
+
+Set `ERRATALENS_RPM_SOURCES` to a trusted JSON configuration file and
+restart the server to replace defaults for selected platforms. Keys use
+`os_id/os_version/arch`. The exact version wins over the major version.
+Include all relevant channels. An empty list disables that platform.
+Values are HTTPS repository roots containing `repodata/repomd.xml` or
+absolute paths to trusted XML updateinfo files (plain, gzip, xz, bzip2
+or Zstandard). For example, an administrator could stage metadata from
+entitled RHEL 9.4 EUS channels and an SLES subscription on a trusted system.
+
+```json
+{
+  "rhel/9.4/x86_64": ["/metadata/rhel94-baseos.xml.gz", "/metadata/rhel94-appstream.xml.gz"],
+  "sles/15.6/x86_64": ["/metadata/sles15sp6.xml.gz"],
+  "rocky/9/x86_64": ["https://updates.example.org/rocky/9/BaseOS/x86_64/os", "https://updates.example.org/rocky/9/AppStream/x86_64/os"]
+}
+```
+
+Mount the configuration and files read-only, readable by container UID
+10001. Use an independent, authoritative channel matching the product and
+support lifecycle. Pointing at the same lagging mirror defeats the check.
+Verify the provenance and freshness of staged files separately. The server
+uses HTTPS trust and checksums for remote metadata. It does not validate
+repository GPG signatures. For offline use set `ERRATALENS_FEEDS=0` and
+run `podman exec erratalens flask --app app sync-rpm` after staging files.
+The CLI refreshes active inventory channels and skips HTTPS when offline.
+The vendor cache is rebuilt separately after a backup restore.
+
+### Interpreting results
+
+The comparison uses native RPM epoch, version and release ordering, including
+vendor backports. It compares the highest installed build for each exact
+name and architecture. Older parallel kernels and running kernel status are
+outside this check. Modular entries are excluded when identified. Matching
+does not establish the provenance of third-party rebuilds.
+
+- **Reported** means the host reported the same advisory ID. **CVEs reported**
+  means all referenced CVEs appeared elsewhere in the host report.
+- **Potential gap** means neither match occurred in a complete repository
+  check. Check mirror synchronization, enabled channels, exclusions and
+  version locks. Confirm repository contents separately. Counts are per
+  package, architecture, advisory and fixed build.
+- A fresh inventory can reveal missing fixes even after a failed or partial
+  repository check. Gap counts then remain unknown. Missing or stale
+  inventory cannot establish a clean result. A failed channel or a cache
+  last checked more than 48 hours ago makes results provisional.
+- **No matches** only describes the checked metadata. Fleet compliance,
+  patch risk and deadlines continue to measure reported repository findings.
+  Vendor comparisons are independent and use the latest inventory.
 
 ## Risk dashboard
 
