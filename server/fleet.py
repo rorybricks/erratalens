@@ -15,9 +15,19 @@ def fleet_view(hosts, args, severities):
         "compliance": ("Compliant", "Pending", "Unknown"),
         "reboot": ("Required", "No", "Unknown"),
         "severity": severities,
+        "os": sorted({h["os"] for h in hosts}),
+        "deadline": ("Overdue", "Due soon", "On track", "Unrated", "Clear", "Unknown"),
         "method": ("Agent", "Ansible", "Unknown"),
     }
     filters = {k: args[k].strip() for k in (*options, "q") if args.get(k, "").strip()}
+    sorts = {
+        "severity": ("Highest severity", lambda h: tuple(-h["counts"][s] for s in severities)),
+        "total": ("Most advisories", lambda h: -sum(h["counts"].values())),
+        "due": ("Earliest deadline", lambda h: (h["due"] is None, h["due"])),
+        "oldest": ("Oldest complete check", lambda h: h["good_at"] or ""),
+    }
+    if args.get("sort") in sorts:
+        filters["sort"] = args["sort"]
     query = filters.get("q", "").casefold()
     severity = filters.get("severity")
     scope = [h for h in hosts if all(h[k] == filters.get(k, h[k]) for k in ("team", "environment"))]
@@ -25,7 +35,7 @@ def fleet_view(hosts, args, severities):
     compliant = sum(h["compliance"] == "Compliant" for h in scope)
     selected = []
     for h in scope:
-        if any(h[k] != filters.get(k, h[k]) for k in ("reboot", "compliance", "method")):
+        if any(h[k] != filters.get(k, h[k]) for k in ("reboot", "compliance", "method", "os", "deadline")):
             continue
         host_match = any(query in h[k].casefold() for k in ("label", "id"))
         matches = [a for a in h["findings"]
@@ -33,7 +43,13 @@ def fleet_view(hosts, args, severities):
                    and (host_match or any(query in v.casefold() for v in [a["id"], *a["cves"]]))]
         if matches or (host_match and not severity):
             selected.append(dict(h, matches=matches))
+    if "sort" in filters:
+        selected.sort(key=sorts[filters["sort"]][1])
     return dict(hosts=selected, filters=filters, options=options, counts=counts,
+                sorts={key: label for key, (label, _) in sorts.items()},
+                scope={k: filters[k] for k in ("team", "environment") if k in filters},
+                overdue=sum(h["deadline"] == "Overdue" for h in scope),
+                soon=sum(h["deadline"] == "Due soon" for h in scope),
                 total=sum(counts.values()), size=len(scope), compliant=compliant,
                 percent=round(100 * compliant / len(scope)) if scope else None,
                 attention=sum(h["compliance"] == "Unknown" for h in scope),
@@ -49,14 +65,15 @@ def csv_report(view):
     writer = csv.writer(out)
     writer.writerow(["Generated UTC", "Source", "Host ID", "Host", "Group", "Environment",
                      "OS", "Collection method", "Latest status", "Freshness", "Compliance", "Reboot", "Last complete UTC",
-                     "Advisory", "Severity", "CVEs", "Packages"])
+                     "Advisory", "Severity", "CVEs", "Packages", "Host deadline status", "Next host deadline UTC"])
     for h in view["hosts"]:
         for a in h["matches"] or [{}]:
             row = [view["generated"], "Demo" if view["demo"] else "Fleet", h["id"], h["label"],
                    h["team"], h["environment"], h["os"], h["method"], h["status"],
                    "Stale / missing" if h["stale"] else "Recent", h["compliance"], h["reboot"],
                    h["good_at"] or "Never", a.get("id", ""), a.get("severity", ""),
-                   ", ".join(a.get("cves", [])), ", ".join(a.get("packages", []))]
+                   ", ".join(a.get("cves", [])), ", ".join(a.get("packages", [])),
+                   h["deadline"], h["due"].isoformat() if h["due"] else ""]
             writer.writerow(map(safe_cell, row))
     return out.getvalue()
 
@@ -99,7 +116,8 @@ def pdf_report(view):
             y = page()
         line(f'{h["label"]} ({h["id"]})  /  {h["team"] or "-"}  /  {h["environment"] or "-"}', True)
         line(f'{h["os"]}  |  {h["method"]}  |  {h["status"]} {"(stale or missing)" if h["stale"] else ""}  |  Compliance: {h["compliance"]}  |  Reboot: {h["reboot"]}')
-        line("Last complete UTC: " + (h["good_at"] or "Never"))
+        due = h["due"].strftime(" · %Y-%m-%d %H:%M UTC") if h["due"] else ""
+        line(f'Last complete UTC: {h["good_at"] or "Never"}  |  Host deadline: {h["deadline"]}{due}')
         for a in h["matches"]:
             line(f'{a["severity"]}  |  {a["id"]}  |  {", ".join(a["cves"]) or "No CVEs reported"}')
     pdf.save()

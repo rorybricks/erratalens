@@ -590,6 +590,51 @@ class AppTests(unittest.TestCase):
         self.assertEqual(self.state()["compliance"], "Unknown")
         self.assertEqual(self.state()["reboot"], "Unknown")
 
+    def test_fleet_deadlines_and_trend_scope(self):
+        def fleet(**filters):
+            return self.client.get("/", headers=self.admin, query_string=filters).text
+
+        with connect(self.path) as db:
+            db.execute("INSERT INTO host_tags VALUES ('lab','Ops','Production')")
+            db.execute("INSERT INTO patch_policy VALUES ('Important',3)")
+        self.assertEqual(self.send().status_code, 201)
+        page = fleet(team="Ops", os="almalinux 10", deadline="Due soon")
+        self.assertIn("Lab VM", page)
+        self.assertIn("/history?days=7&amp;team=Ops", page)
+        self.assertNotIn("Lab VM", fleet(os="debian 12"))
+        self.assertNotIn("Lab VM", fleet(deadline="Overdue"))
+        self.clock += timedelta(days=3)
+        self.assertIn("Lab VM", fleet(deadline="Unknown"))
+        self.assertNotIn("Lab VM", fleet(deadline="Overdue"))
+        self.assertEqual(self.send(self.next()).status_code, 201)
+        self.assertIn("Lab VM", fleet(deadline="Overdue", sort="due"))
+        self.assertNotIn("Lab VM", fleet(deadline="Due soon"))
+        export = self.client.get("/reports/csv?deadline=Overdue", headers=self.admin)
+        row = next(csv.DictReader(io.StringIO(export.text)))
+        self.assertEqual(row["Host deadline status"], "Overdue")
+        self.assertTrue(row["Next host deadline UTC"].startswith("2026-01-04"))
+        self.assertEqual(self.send(self.next(status="failed")).status_code, 201)
+        self.assertNotIn("Lab VM", fleet(deadline="Overdue"))
+
+    def test_fleet_pagination_preserves_sort_and_exports_all_hosts(self):
+        self.send()
+        with connect(self.path) as db:
+            db.executemany("INSERT INTO hosts VALUES (?,?,?,?,?)",
+                           [(f"extra{i}", f"Extra {i:02}", "[]", None, stamp(self.clock)) for i in range(25)])
+        first = self.client.get("/?sort=severity", headers=self.admin).text
+        self.assertIn("Page 1 of 2", first)
+        self.assertLess(first.index("Lab VM"), first.index("Extra 00"))
+        self.assertNotIn("Extra 24", first)
+        second = self.client.get("/?sort=severity&page=999", headers=self.admin).text
+        self.assertIn("Extra 24", second)
+        self.assertNotIn("Lab VM", second)
+        self.assertIn("Page 2 of 2", second)
+        self.assertIn("Lab VM", self.client.get("/?sort=oldest&page=2", headers=self.admin).text)
+        report = self.client.get("/reports/csv?sort=total&page=2", headers=self.admin)
+        rows = list(csv.DictReader(io.StringIO(report.text)))
+        self.assertEqual(len(rows), 26)
+        self.assertEqual(rows[0]["Host"], "Lab VM")
+
     def test_filter_and_download(self):
         raw = copy.deepcopy(self.raw)
         raw["advisories"].append(dict(id="other", severity="Low", cves=["CVE-2099-0002"]))

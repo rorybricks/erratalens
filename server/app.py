@@ -298,13 +298,23 @@ def create_app(config=None):
     @app.get("/reports/<fmt>")
     def dashboard(fmt=None):
         current = app.config["NOW"]()
-        rows = db().execute("SELECT * FROM active_hosts ORDER BY label")
+        rows = db().execute("SELECT * FROM active_hosts ORDER BY label, id")
         hosts = [summary(db(), h, current, app.config["STALE_HOURS"]) for h in rows]
+        policy = sla.load_policy(db())
+        for host in hosts:
+            host["due"], host["deadline"] = sla.next_deadline(db(), host, policy, current)
         view = fleet_view(hosts, request.args, SEVERITIES)
         view.update(demo=app.config["DEMO"], generated=stamp(current)[:16].replace("T", " "))
         if fmt:
             return export_report(fmt, view)
-        return render_template("dashboard.html", **view)
+        history_view = trends.history(db(), dict(view["scope"], days="7"), current, app.config["STALE_HOURS"])
+        matches = len(view["hosts"])
+        per_page = 25
+        pages = max(1, (matches + per_page - 1) // per_page)
+        page = min(pages, max(1, request.args.get("page", 1, type=int)))
+        view["hosts"] = view["hosts"][(page - 1) * per_page:page * per_page]
+        return render_template("dashboard.html", **view, series=history_view["series"],
+                               matches=matches, pages=pages, page=page)
 
     @app.get("/history")
     @app.get("/history.csv", endpoint="history_csv", defaults={"download": True})

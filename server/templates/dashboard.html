@@ -10,7 +10,8 @@
     {% endfor %}
   </div>
 </div>
-<div class="overview">
+{% if scope %}<p class="scope-note">Summary for {{ scope.values()|join(' · ') }} · <a href="{{ url_for('dashboard') }}">All hosts</a></p>{% endif %}
+<div class="overview fleet-summary">
   <section class="card">
     <h2>Patch compliance</h2>
     <div class="ringrow">
@@ -25,11 +26,32 @@
       <small>{{ size - compliant - attention }} pending · {{ attention }} unknown</small></div>
     </div>
   </section>
+  <section class="card trend">
+    <h2>Compliance · 7 days</h2>
+    {% if series|selectattr('total')|list %}
+    <a href="{{ url_for('history', days=7, **scope) }}" aria-label="View seven-day compliance history">
+      <svg viewBox="0 0 240 86" role="img" aria-label="Daily compliance, zero to 100 percent">
+        <path d="M8 8H232 M8 43H232 M8 78H232" stroke="#dce4ef" stroke-dasharray="3 3"/>
+        {% for point in series %}
+          {% if point.total %}
+            {% set x = 9 + loop.index0*37 %}
+            {% set y = 78 - point.percent*0.7 %}
+            {% if not loop.first and loop.previtem.total %}
+            <line x1="{{ x-37 }}" y1="{{ 78-loop.previtem.percent*0.7 }}" x2="{{ x }}" y2="{{ y }}" stroke="#08766f" stroke-width="3"/>
+            {% endif %}
+            <circle cx="{{ x }}" cy="{{ y }}" r="4" fill="#08766f"><title>{{ point.day }} · {{ point.percent }}% of {{ point.total }} hosts</title></circle>
+          {% endif %}
+        {% endfor %}
+      </svg>
+      <span class="row"><span>{{ series[0].day[5:] }} · {{ series[0].percent|string ~ '%' if series[0].total else '—' }}</span><span>Today · {{ percent|string ~ '%' if size else '—' }} →</span></span>
+    </a>
+    {% else %}<small>No reports in scope this week.</small>{% endif %}
+  </section>
   <section class="card">
     <h2>Pending advisories <span class="num">{{ total }}</span></h2>
     <div class="bars">
     {% for s,n in counts.items() if s != 'Unknown' or n %}
-      <a href="{{ url_for('dashboard', **dict(filters, severity=s)) }}">
+      <a href="{{ url_for('dashboard', _anchor='hosts', **dict(scope, severity=s)) }}">
         {{ s }}<svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="8" fill="#eef2f6"/><rect width="{{ 100*n/([counts.values()|max,1]|max) }}" height="8" class="{{ s }}"/></svg><b>{{ n }}</b>
       </a>
     {% endfor %}
@@ -37,22 +59,31 @@
   </section>
   <section class="card">
     <h2>Host actions</h2>
-    <a class="action" href="{{ url_for('dashboard',team=filters.team,environment=filters.environment,compliance='Unknown') }}"><span class="symbol warn">!</span>Check reporting <b>{{ attention }}</b>›</a>
-    <a class="action" href="{{ url_for('dashboard',team=filters.team,environment=filters.environment,reboot='Required') }}"><span class="symbol muted">↻</span>Reboot required <b>{{ reboots }}</b>›</a>
+    {% for label,n,params,tone in [
+      ('Overdue', overdue, dict(deadline='Overdue', sort='due'), 'Critical'),
+      ('Due within 72h', soon, dict(deadline='Due soon', sort='due'), 'Important'),
+      ('Check reporting', attention, dict(compliance='Unknown'), 'Unknown'),
+      ('Reboot required', reboots, dict(reboot='Required'), 'Low')] %}
+    <a class="action" href="{{ url_for('dashboard', _anchor='hosts', **dict(scope, **params)) }}"><span class="action-dot {{ tone }}"></span>{{ label }} <b>{{ n }}</b>›</a>
+    {% endfor %}
   </section>
 </div>
-<section class="panel">
-  <div class="panel-title row"><h2>Hosts <span class="num">{{ hosts|length }} / {{ size }}</span></h2>
+<section class="panel" id="hosts">
+  <div class="panel-title row"><h2>Hosts <span class="num">{{ matches }} / {{ size }}</span></h2>
   <small>Advisories per host from the last complete check</small></div>
-  <form class="filters">
+  <form class="filters fleet-filters" action="#hosts">
     <input type="search" name="q" value="{{ filters.q }}" placeholder="Host, CVE or advisory" aria-label="Host, CVE or advisory">
-    {% for key, label in [('severity','Severity'), ('team','Group'), ('environment','Environment'), ('compliance','Compliance'), ('reboot','Reboot'), ('method','Method')] %}
+    {% for key, label in [('severity','Severity'), ('team','Group'), ('environment','Environment'), ('compliance','Compliance'), ('reboot','Reboot'), ('method','Method'), ('os','Operating system'), ('deadline','Next deadline')] %}
     <select name="{{ key }}" aria-label="{{ label }}">
       <option value="">{{ label }}</option>
       {% for v in options[key] %}<option {% if filters[key]==v %}selected{% endif %} value="{{ v }}">{{ v }}</option>{% endfor %}
     </select>
     {% endfor %}
-    <button>Apply</button><a href="{{ url_for('dashboard') }}">Reset</a>
+    <select name="sort" aria-label="Sort hosts">
+      <option value="">Sort by hostname</option>
+      {% for key, label in sorts.items() %}<option value="{{ key }}"{% if filters.sort==key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <div class="exports"><button>Apply</button><a href="{{ url_for('dashboard') }}">Reset</a></div>
   </form>
   {% if hosts %}
   <div class="scroll"><table class="fleet">
@@ -63,7 +94,9 @@
         <td data-label="Host"><a class="host" href="{{ url_for('host_detail',host_id=h.id) }}">{{ h.label }}</a><small>{{ h.os }} · {{ h.arch }}</small></td>
         <td data-label="Group / env.">{{ h.team or '—' }}<small>{{ h.environment or '—' }}</small></td>
         <td data-label="Reporting">{{ {'complete':'Complete','partial':'Coverage incomplete','failed':'Check failed','never':'No report'}[h.status] }}{% if h.stale %}<small class="stale">Stale / missing</small>{% endif %}</td>
-        <td data-label="Compliance"><span class="badge {{ {'Compliant':'good','Pending':'warn','Unknown':'muted'}[h.compliance] }}">{{ h.compliance }}</span></td>
+        <td data-label="Compliance"><span class="badge {{ {'Compliant':'good','Pending':'warn','Unknown':'muted'}[h.compliance] }}">{{ h.compliance }}</span>
+          {% if h.due %}<small class="{{ 'stale' if h.deadline != 'On track' else '' }}">{{ h.deadline }} · <time datetime="{{ h.due.isoformat() }}" title="{{ h.due.strftime('%Y-%m-%d %H:%M UTC') }}">{{ h.due.strftime('%Y-%m-%d') }}</time></small>
+          {% elif h.deadline == 'Unrated' %}<small>Unrated</small>{% endif %}</td>
         <td data-label="Advisories">{% if h.good_at %}
           {% for s,n in h.counts.items() if n %}<span class="badge {{ s }}" title="{{ s }}">{{ n }} {{ s }}</span>{% else %}<span title="No pending security advisories in checked repositories">None</span>{% endfor %}
           {% if filters.q or filters.severity %}{% for a in h.matches %}<small>{{ a.id }} {{ a.cves|join(', ') }}</small>{% endfor %}{% endif %}
@@ -75,6 +108,13 @@
     {% endfor %}
     </tbody>
   </table></div>
+  {% if pages > 1 %}
+  <nav class="fleet-pages" aria-label="Host pages">
+    {% if page > 1 %}<a href="{{ url_for('dashboard', page=page-1, _anchor='hosts', **filters) }}">← Previous</a>{% endif %}
+    <span>Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}<a href="{{ url_for('dashboard', page=page+1, _anchor='hosts', **filters) }}">Next →</a>{% endif %}
+  </nav>
+  {% endif %}
   {% else %}<div class="empty">{{ 'No hosts match these filters.' if filters else 'No enrolled hosts yet. Enroll a client to begin.' }}</div>{% endif %}
 </section>
 {% endblock %}

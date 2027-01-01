@@ -4,7 +4,7 @@ A lightweight, self-hosted dashboard for pending Linux security advisories and c
 
 ## Screenshots
 
-The [local demo](#quick-local-demo) shows four fictional hosts. The fleet overview highlights pending advisories, incomplete reports and hosts that need a reboot.
+The [local demo](#quick-local-demo) shows four fictional hosts. The [fleet overview](server/README.md#fleet-overview) shows seven days of compliance and links to hosts with overdue patches, upcoming deadlines, reporting problems or pending reboots.
 
 [![Fleet overview showing one compliant host, one with pending updates and two with unknown compliance](docs/screenshots/fleet.png)](docs/screenshots/fleet.png)
 
