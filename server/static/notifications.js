@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 (() => {
   "use strict";
-  const {feed, page, icon, mode} = document.currentScript.dataset;
-  const key = "erratalens.notifications.v1." + mode + page;
+  const {feed, page, icon, mode, user} = document.currentScript.dataset;
+  const key = "erratalens.notifications.v1." + mode + page + ":" + user;
   const form = document.getElementById("notification-settings");
   const names = {critical: "Critical", soon: "Due soon", overdue: "Overdue",
     stale: "Missing reports", failed: "Failed checks", reboot: "Reboots", recovered: "Recovered"};
@@ -52,7 +52,9 @@
     const response = await fetch(feed, {cache: "no-store", credentials: "same-origin",
       redirect: "error", signal: AbortSignal.timeout(15000)});
     if (!response.ok) throw new Error();
-    return (await response.json()).states;
+    const data = await response.json();
+    if (data.user !== user) throw new Error();
+    return data.states;
   }
 
   // Keep the last known condition when an incomplete scan cannot assess it.

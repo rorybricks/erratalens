@@ -1,0 +1,8 @@
+{% macro password_fields() %}
+<label>New password<input type="password" name="password" required minlength="16" maxlength="256" autocomplete="new-password"></label>
+<label>Confirm password<input type="password" name="confirm" required minlength="16" maxlength="256" autocomplete="new-password"></label>
+<small>Use 16 to 256 characters.</small>
+{% endmacro %}
+{% macro role_field(roles, current='viewer') %}
+<label>Role<select name="role">{% for value, label in roles.items() %}<option value="{{ value }}"{% if value == current %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+{% endmacro %}

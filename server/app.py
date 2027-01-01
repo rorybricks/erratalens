@@ -15,6 +15,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import accounts
 import advisories
 import alerts
 import backup
@@ -162,7 +163,7 @@ def initialize(path):
     Path(path).parent.mkdir(parents=True,exist_ok=True)
     with connect(path) as db:
         db.execute("PRAGMA journal_mode=WAL")
-        db.executescript(SCHEMA)
+        db.executescript(SCHEMA + accounts.SCHEMA)
         advisories.initialize_history(db)
 
 def latest(db, host_id, complete=False, limit=1):
@@ -248,15 +249,6 @@ def create_app(config=None):
     @app.teardown_appcontext
     def close(_error):
         if "db" in g: g.db.close()
-    @app.before_request
-    def protect():
-        if request.endpoint in ("report_api","register_api","health","site_icon"): return
-        if app.config["DEMO"]:
-            if request.remote_addr not in ("127.0.0.1","::1"): abort(403)
-            return
-        auth=request.authorization
-        if not auth or auth.type!="basic" or auth.username!="admin" or not hmac.compare_digest(str(auth.password or "").encode(),app.config["ADMIN_PASSWORD"].encode()):
-            return Response("Authentication required",401,{"WWW-Authenticate":'Basic realm="ErrataLens"'})
     @app.context_processor
     def notification_script():
         g.script_nonce = secrets.token_urlsafe(24)
@@ -283,6 +275,8 @@ def create_app(config=None):
         db().execute("SELECT 1")
         return {"status":"ok"}
     signing_key = secrets.token_bytes(32) if app.config["DEMO"] else app.config["ADMIN_PASSWORD"].encode()
+
+    accounts.register(app, db, signing_key)
 
     def tag_token(host_id):
         return hmac.new(signing_key, ("tags/" + host_id).encode(), "sha256").hexdigest()
@@ -441,7 +435,7 @@ def create_app(config=None):
         now_at = app.config["NOW"]()
         states, active = alerts.snapshot(db(), now_at, app.config["STALE_HOURS"])
         if poll:
-            return jsonify(states=states)
+            return jsonify(states=states, user=g.get("username", ""))
         return render_template("notifications.html", active=active, categories=alerts.CATEGORIES,
                                generated=stamp(now_at)[:16].replace("T", " "), demo=app.config["DEMO"])
 

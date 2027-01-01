@@ -126,6 +126,13 @@ The unit starts with the user manager. For startup at boot without login,
 enable lingering with `loginctl enable-linger "$USER"`.
 See the [server guide](server/README.md) for HTTPS and enrollment.
 
+## Dashboard users
+
+Sign in over HTTPS as `admin` with `ERRATALENS_ADMIN_PASSWORD`. Open **Users → Add user**
+to create a read-only account or another administrator. Select your username
+to change a named account's password. See [Dashboard accounts](server/README.md#dashboard-accounts)
+for permissions, recovery and session expiry.
+
 ## Server migration
 
 Use **Manage hosts → Backup & restore** to download a full server backup

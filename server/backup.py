@@ -7,7 +7,7 @@ import sqlite3
 from datetime import datetime
 
 # Format v1. Keep parent tables before children and the column order stable.
-TABLES = {
+V1_TABLES = {
     "hosts": "id,label,repos,token_hash,registered",
     "host_tags": "host_id,team,environment",
     "host_archives": "host_id,archived,restored",
@@ -17,7 +17,13 @@ TABLES = {
     "patch_policy": "severity,days",
     "submitted_host_forms": "digest,expires",
 }
-HEADER = b'{"erratalens_backup":1}\n'
+TABLES = {
+    **V1_TABLES,
+    "users": "username,password_hash,role,enabled",
+    "user_events": "created,actor,action,target",
+}
+V1_HEADER = b'{"erratalens_backup":1}\n'
+HEADER = b'{"erratalens_backup":2}\n'
 MAX_LINE = 32 * 1024 * 1024
 WEB_LIMIT = 512 * 1024 * 1024
 INVALID = (ValueError, RecursionError, OverflowError, sqlite3.IntegrityError)
@@ -44,8 +50,11 @@ def export_data(db, output):
 
     with db:
         db.execute("BEGIN")
-        write(HEADER)
-        for table, columns in TABLES.items():
+        # Standalone exports from older containers have no account tables.
+        has_users = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone()
+        write(HEADER if has_users else V1_HEADER)
+        tables = TABLES if has_users else V1_TABLES
+        for table, columns in tables.items():
             write(json.dumps(table).encode() + b"\n")
             for row in db.execute(f"SELECT {columns} FROM {table}"):
                 write(json.dumps(tuple(row), separators=(",", ":")).encode() + b"\n")
@@ -57,17 +66,25 @@ def validate_row(table, row):
     for key, value in row.items():
         if value is None and key in ("token_hash", "restored") and table != "enrollments":
             continue
-        if key == "days":
+        if key == "enabled":
+            if type(value) is not int or value not in (0, 1):
+                raise ValueError
+        elif key == "days":
             if type(value) is not int or not 1 <= value <= 3650:
                 raise ValueError
         elif not isinstance(value, str):
             raise ValueError
-        elif key in ("registered", "archived", "restored", "expires", "observed", "received"):
+        elif key in ("created", "registered", "archived", "restored", "expires", "observed", "received"):
             if datetime.fromisoformat(value).tzinfo is None:
                 raise ValueError
         elif key in ("fingerprint", "token_hash", "digest") and not HASH.fullmatch(value):
             raise ValueError
-    if table == "hosts":
+    if table == "users":
+        if (row["username"] == "admin" or not re.fullmatch(r"[a-z][a-z0-9._-]{0,47}", row["username"])
+                or row["role"] not in ("admin", "viewer")
+                or not re.fullmatch(r"scrypt:32768:8:1\$[a-zA-Z0-9]{16}\$[a-f0-9]{128}", row["password_hash"])):
+            raise ValueError
+    elif table == "hosts":
         repos = json.loads(row["repos"])
         if not isinstance(repos, list) or not all(isinstance(r, str) for r in repos):
             raise ValueError
@@ -101,9 +118,11 @@ def import_data(db, source):
         db.execute("BEGIN IMMEDIATE")
         if not empty(db):
             raise NotEmpty
-        if read() != HEADER:
+        header = read()
+        if header not in (V1_HEADER, HEADER):
             raise ValueError
-        for table, columns in TABLES.items():
+        tables = TABLES if header == HEADER else V1_TABLES
+        for table, columns in tables.items():
             if json.loads(read()) != table:
                 raise ValueError
             names = columns.split(",")

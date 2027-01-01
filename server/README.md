@@ -16,7 +16,36 @@ export ERRATALENS_ADMIN_PASSWORD
 gunicorn --bind 127.0.0.1:8000 --workers 2 --threads 2 wsgi:app
 ```
 
-Dashboard username: `admin`. Put Caddy or another trusted HTTPS reverse proxy in front before accessing from other machines. Do not send Basic credentials or bearer tokens over HTTP. Keep the server port loopback-bound. In development mode, the Flask dev server is local only.
+Put Caddy or another trusted HTTPS reverse proxy in front before accessing from other machines. Do not send Basic credentials or bearer tokens over HTTP. Keep the server port loopback-bound. In development mode, the Flask dev server is local only.
+
+## Dashboard accounts
+
+Sign in over HTTPS using `admin` and `ERRATALENS_ADMIN_PASSWORD`. This built-in
+account remains available for recovery. To rotate its password, update the
+environment variable and restart the service. This invalidates browser cookies.
+User management is unavailable in demo mode.
+
+Open **Users → Add user**. Choose a username of up to 48 characters beginning
+with a letter and containing ASCII letters, numbers, dots, underscores or
+hyphens. Names are stored in lowercase. Set a unique password of 16–256
+characters and share it privately. Select the username in the navigation
+bar to change your own named account password.
+
+- **Read-only** (default) can view the entire fleet, host details, advisories,
+  history and patch SLAs, download reports and configure browser notifications.
+- **Administrator** also manages hosts, tags, enrollments, SLA policy,
+  backups and other named accounts, including other administrators.
+
+Under **Users**, change a role, reset a password, disable access temporarily,
+re-enable a user or delete an account. Administrators cannot remove or change
+their own role or disable themselves. **Account activity** shows the last 50
+account changes, including who made them. Deleting a user keeps this history.
+
+Browser sessions use secure cookies and expire after 12 hours. **Sign out**
+ends the current session. Changing a password or role, disabling an account
+or deleting it revokes all its sessions. Existing HTTP Basic clients can
+continue to use administrator credentials. Apply rate limits at the HTTPS
+proxy, especially for sign-in and HTTP Basic requests.
 
 ## Enroll one agent
 
@@ -90,7 +119,10 @@ reporting token hashes, revocations and form replay protection.
 Keep the same server URL and trusted TLS identity. Agents store the URL
 and their own credentials locally. The Ansible controller also keeps its
 own state. Preserve these files to keep existing registrations working.
-The backup excludes the admin password, proxy configuration, TLS keys,
+Version 2 backups include named users, salted password hashes, roles,
+enabled status and account history. Restore before creating users on the
+destination. Version 1 backups still import without named accounts.
+The backup excludes browser sessions, the built-in admin password, proxy configuration, TLS keys,
 Quadlet, environment file and client or controller files.
 
 ### Container commands
@@ -142,7 +174,7 @@ source. Backup and restore are disabled in the web and CLI demo modes.
 - Stale observation or receipt time (24h default) is shown without erasing findings.
 - Running kernel is inventory only, not a reboot signal.
 
-SQLite uses WAL. Use the [migration backup](#move-the-server-to-another-host) instead of copying the active main database file alone. Automatic backup, report retention, multi-user access, rate limiting, and real deployment hardening are not yet implemented. Use for development on a trusted network only.
+SQLite uses WAL. Use the [migration backup](#move-the-server-to-another-host) instead of copying the active main database file alone. Automatic backup, report retention, rate limiting, and real deployment hardening are not yet implemented. Use for development on a trusted network only.
 
 Read [the API contract](../docs/api.md) and [agent instructions](../client/README.md). Original starter portions retain the MIT notice linked at repository root; new contributions are Apache-2.0.
 
