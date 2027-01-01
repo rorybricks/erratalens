@@ -20,6 +20,8 @@ Open **[Patch SLAs](server/README.md#patch-slas)** to set remediation deadlines 
 
 [![Patch SLAs with a daily trend, environment comparison and upcoming deadlines](docs/screenshots/sla.png)](docs/screenshots/sla.png)
 
+Open **[Notifications](server/README.md#browser-notifications)** to enable desktop alerts for critical advisories, patch deadlines, missing reports, failed checks, reboot requirements and recoveries. Keep a dashboard tab open over HTTPS or localhost.
+
 Select a host to inspect its inventory and pending advisories. Click either screenshot to view it at full size.
 
 | Host overview | Pending advisories |

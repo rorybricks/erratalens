@@ -199,6 +199,45 @@ filters apply to `/advisories.csv`, for example
 `/advisories.csv?q=CVE-2099-0010&severity=Critical&os=almalinux%2010`.
 Both routes use the same access controls as the fleet dashboard.
 
+## Browser notifications
+
+Open **Notifications** on the dashboard in a desktop browser over HTTPS
+or localhost. Choose categories, select **Enable notifications** and allow
+the browser permission prompt. Use **Send test** to check delivery. If the
+browser blocked permission, allow notifications for this site in its
+settings and reload. Check the operating system's notification settings
+and focus mode if a test doesn't appear.
+
+Alerts cover all active hosts, regardless of dashboard filters.
+
+- Critical findings and SLA deadlines use fresh, complete reports. The
+  warning window is 72 hours. Reaching the deadline triggers an overdue
+  alert, with no recovery for the earlier warning.
+- Missing reports use the same 24-hour freshness window as the dashboard.
+  Newly enrolled hosts get 24 hours to send their first report.
+- Failed or partial checks trigger a collection alert. Reboot alerts
+  require an explicit positive reboot hint on a fresh report.
+- Recoveries are optional. A stale or incomplete check cannot clear a
+  previous critical finding. An absent reboot hint cannot clear a reboot
+  alert. Archiving or deleting a host silently removes it from monitoring.
+
+Enabling or saving preferences establishes a baseline. The page lists
+current alerts as of page load. Choose **Refresh list** for a new view.
+Keep at least one signed-in ErrataLens tab open. Tabs coordinate through
+Web Locks to check the authenticated `/notifications.json` endpoint about
+once per minute. Alerts summarize changes since the last successful check.
+Browsers can suspend background tabs, so transient changes between checks
+may be missed. This feature does not use a push service or deliver alerts
+when the browser is closed.
+
+Settings and the last snapshot are local to this browser profile and site.
+The snapshot uses hashed identifiers. System notifications show category
+counts only. Select **Turn off** to remove the saved snapshot and preferences
+from this browser. You can also revoke browser permission. The feature needs
+JavaScript, local storage, Web Locks and desktop Notification support.
+Mobile browsers that require service workers may not deliver notifications.
+All other dashboards remain usable without JavaScript.
+
 ## Patch SLAs
 
 Open **Patch SLAs** at `/sla` to see overdue hosts, advisories due in the

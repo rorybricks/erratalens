@@ -2,10 +2,14 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{% block title %}ErrataLens{% endblock %}</title>
 <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('site_icon', filename='favicon.png') }}">
 <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('site_icon', filename='apple-touch-icon.png') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<script defer nonce="{{ script_nonce }}" src="{{ url_for('static', filename='notifications.js') }}"
+        data-feed="{{ url_for('notification_state') }}" data-page="{{ url_for('notifications') }}"
+        data-icon="{{ url_for('site_icon', filename='apple-touch-icon.png') }}"
+        data-mode="{{ 'demo' if config.DEMO else 'live' }}"></script></head>
 <body><header><a class="brand" href="{{ url_for('dashboard') }}">
 <img src="{{ url_for('static', filename='logo.svg') }}" width="34" height="34" alt="">ErrataLens</a>
-<nav class="sections" aria-label="Main"><a href="{{ url_for('dashboard') }}"{% if request.endpoint == "dashboard" %} aria-current="page"{% endif %}>Fleet</a><a href="{{ url_for('advisory_explorer') }}"{% if request.endpoint == "advisory_explorer" %} aria-current="page"{% endif %}>Advisories</a><a href="{{ url_for('history') }}"{% if request.endpoint == 'history' %} aria-current="page"{% endif %}>History</a><a href="{{ url_for('patch_sla') }}"{% if request.endpoint == 'patch_sla' %} aria-current="page"{% endif %}>Patch SLAs</a><a href="{{ url_for('manage_hosts') }}"{% if request.endpoint == "manage_hosts" %} aria-current="page"{% endif %}>Manage hosts</a></nav>
+<nav class="sections" aria-label="Main"><a href="{{ url_for('dashboard') }}"{% if request.endpoint == "dashboard" %} aria-current="page"{% endif %}>Fleet</a><a href="{{ url_for('advisory_explorer') }}"{% if request.endpoint == "advisory_explorer" %} aria-current="page"{% endif %}>Advisories</a><a href="{{ url_for('history') }}"{% if request.endpoint == 'history' %} aria-current="page"{% endif %}>History</a><a href="{{ url_for('patch_sla') }}"{% if request.endpoint == 'patch_sla' %} aria-current="page"{% endif %}>Patch SLAs</a><a href="{{ url_for('manage_hosts') }}"{% if request.endpoint == "manage_hosts" %} aria-current="page"{% endif %}>Manage hosts</a><a href="{{ url_for('notifications') }}"{% if request.endpoint == 'notifications' %} aria-current="page"{% endif %}>Notifications</a></nav>
 {% if demo %}<span class="version">Demo · Synthetic host reports only</span>{% endif %}</header>
 <main>{% block content %}{% endblock %}</main>
 <footer>{% block footer %}Compliance requires a fresh, complete check with no pending security advisories in checked repositories. It does not establish overall host security.{% endblock %}</footer></body></html>
