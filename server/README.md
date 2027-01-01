@@ -72,7 +72,26 @@ Historical findings are retained. The agent's local unregister command does not 
 
 ## Container deployment template
 
-From repository root:
+Supported Linux server platforms are AMD64 (`x86_64`) and ARM64
+(`aarch64`), including Raspberry Pi systems running a 64-bit OS. The
+standard GHCR tags, Ansible server role and Quadlet work on both. Server
+and client architectures can differ. To pull the published image and
+check the selected platform, run these commands on the server.
+
+```bash
+podman pull ghcr.io/rorybricks/erratalens:latest
+podman image inspect --format '{{.Os}}/{{.Architecture}}' ghcr.io/rorybricks/erratalens:latest
+```
+
+For offline installs, choose the [CI bundle](../README.md#build-and-install)
+for the destination architecture. When moving a deployment across
+architectures, migrate the data using [Backup & restore](#move-the-server-to-another-host)
+and load the matching server image on the new host.
+
+For a native build from the repository root, use the commands below.
+Docker users can also run `make container quadlet` on either architecture.
+For an ARM64 cross-build, `make container quadlet PLATFORM=linux/arm64`
+requires a Docker builder with ARM64 execution support.
 
 ```bash
 podman build -t erratalens:0.1.0 -f server/Containerfile .
