@@ -137,9 +137,8 @@ jobs:
           bash packaging/server-index.sh "$repo"
           for arch in amd64 arm64; do
             docker pull --platform "linux/$arch" "$repo:sha-$GITHUB_SHA"
-            docker image inspect "$repo:sha-$GITHUB_SHA" --format '{{.Id}}' > pulled
-            docker image inspect "$repo:sha-$GITHUB_SHA-$arch" --format '{{.Id}}' > tested
-            diff tested pulled
+            platform=$(docker image inspect --platform "linux/$arch" --format '{{.Os}}/{{.Architecture}}' "$repo:sha-$GITHUB_SHA")
+            test "$platform" = "linux/$arch"
             docker image rm "$repo:sha-$GITHUB_SHA"
           done
   publish:

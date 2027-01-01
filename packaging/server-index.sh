@@ -17,5 +17,11 @@ for arch in amd64 arm64; do
   docker push "$image-$arch"
 done
 docker buildx imagetools create --tag "$image" "$image-amd64" "$image-arm64"
-docker buildx imagetools inspect --raw "$image" |
-  jq -e '[.manifests[].platform | .os + "/" + .architecture] | sort == ["linux/amd64", "linux/arm64"]'
+index=$(docker buildx imagetools inspect --raw "$image")
+for arch in amd64 arm64; do
+  digest=$(docker buildx imagetools inspect "$image-$arch" --format '{{.Manifest.Digest}}')
+  jq -e --arg arch "$arch" --arg digest "$digest" '
+    (.manifests | length == 2) and
+    any(.manifests[]; .platform.os == "linux" and .platform.architecture == $arch and .digest == $digest)
+  ' <<< "$index"
+done
