@@ -1,0 +1,28 @@
+{% set v = h.vendor %}
+{% if v.count %}
+<section id="vendor" class="panel">
+  <div class="panel-title row">
+    <div><h2>RPM vendor assessment <span class="num">{{ v.count }} RPM{{ "s" if v.count != 1 else "" }}</span></h2>
+      <p>{{ v.state }}{% if v.gaps is not none %} · Potential repository gaps: {{ v.gaps }}{% endif %}</p>
+    </div>
+    <a href="{{ url_for('vendor_overview') }}">All RPM hosts</a>
+  </div>
+  {% if v.findings %}
+  <div class="scroll vendor-results"><table>
+    <thead><tr><th>Package</th><th>Installed</th><th>Vendor fix</th><th>Advisory</th><th>Repository report</th><th>CVE intelligence</th></tr></thead>
+    <tbody>{% for f in v.findings %}<tr>
+      <td>{{ f.name }}<small>{{ f.arch }}</small></td><td>{{ f.installed }}</td><td>{{ f.fixed }}</td>
+      <td>{{ f.advisory }}<small>{{ f.severity }}</small></td>
+      <td><span class="badge {{ 'warn' if f.status == 'Potential gap' else 'muted' }}">{{ f.status }}</span></td>
+      <td>{% for c in f.cves %}<div>{{ c }}{% if c in intel.known_exploited %} <span class="badge danger">KEV</span>{% endif %}
+        <small>{% if c in intel.cvss %}CVSS {{ intel.cvss[c] }} {% endif %}{% if c in intel.epss %}EPSS {{ '%.2f'|format(100*intel.epss[c]) }}%{% endif %}</small></div>{% else %}—{% endfor %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+  <div class="panel-title">
+    {% if v.state == 'Incomplete vendor data' %}<p>One or more channels have missing, failed or stale metadata. Any cached results are provisional.</p>{% endif %}
+    {% if v.skipped %}<p>Modular builds are excluded. Verify stream-specific updates separately.</p>{% endif %}
+    <small>Only the highest installed version per name and architecture is compared. A potential gap does not prove a mirror is outdated. No matches does not establish compliance.</small>
+  </div>
+</section>
+{% endif %}

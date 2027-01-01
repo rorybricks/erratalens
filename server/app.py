@@ -22,6 +22,7 @@ import backup
 import trends
 import sla
 import risk
+import rpm_vendor
 import risk_dashboard as risk_views
 import intelligence
 from inventory import describe, validate_inventory
@@ -92,7 +93,7 @@ def digest(value):
 def validate(raw, required, current):
     if not isinstance(raw, dict) or type(raw.get("schema_version")) is not int or raw["schema_version"] != 1:
         raise ValueError("Expected schema_version 1")
-    if set(raw)-{"schema_version","host_id","report_id","observed_at","os_id","os_version","arch","running_kernel","reboot_required","collection_method","inventory","status","repos","advisories"}:
+    if set(raw)-{"schema_version","host_id","report_id","observed_at","os_id","os_version","arch","running_kernel","reboot_required","collection_method","inventory","status","repos","advisories","rpms"}:
         raise ValueError("Unexpected report fields")
     host = identifier(raw.get("host_id"), "host_id")
     report = identifier(raw.get("report_id"), "report_id")
@@ -151,6 +152,8 @@ def validate(raw, required, current):
     advisories = [dict(x,packages=sorted(x["packages"]),cves=sorted(x["cves"])) for x in sorted(normalized.values(),key=lambda x:x["id"])]
     # Preserve the stored fingerprint for retries of legacy reports.
     optional = {k: raw[k] for k in ("reboot_required", "collection_method") if k in raw}
+    if "rpms" in raw:
+        optional["rpms"] = rpm_vendor.validate(raw["rpms"])
     if "inventory" in raw:
         optional["inventory"] = validate_inventory(raw["inventory"])
     return dict(**optional, schema_version=1,host_id=host,report_id=report,observed_at=stamp(observed),os_id=os_id,os_version=os_version,arch=arch,running_kernel=kernel,status=status,declared_status=declared,repos=[{"id":k,"state":v} for k,v in sorted(by_repo.items())],advisories=advisories)
@@ -166,7 +169,7 @@ def initialize(path):
     Path(path).parent.mkdir(parents=True,exist_ok=True)
     with connect(path) as db:
         db.execute("PRAGMA journal_mode=WAL")
-        db.executescript(SCHEMA + accounts.SCHEMA + intelligence.SCHEMA)
+        db.executescript(SCHEMA + accounts.SCHEMA + intelligence.SCHEMA + rpm_vendor.SCHEMA)
         advisories.initialize_history(db)
 
 def latest(db, host_id, complete=False, limit=1):
@@ -208,7 +211,7 @@ def is_stale(attempt, current, stale_hours):
     return not attempt or any(parse_time(attempt[k]) < cutoff for k in ("received", "observed"))
 
 
-def summary(db,host,current,stale_hours):
+def summary(db,host,current,stale_hours, vendor_sources=None):
     attempt=latest(db,host["id"])
     goods=latest(db,host["id"],True,2)
     a=attempt[0] if attempt else None
@@ -225,7 +228,8 @@ def summary(db,host,current,stale_hours):
     tags = db.execute("SELECT team, environment FROM host_tags WHERE host_id=?", (host["id"],)).fetchone()
     compliance = trends.compliance(a["status"] if a else None, stale, findings)
     hint = detail.get("reboot_required") if not stale else None
-    return dict(inventory=describe(detail, parse_time(a["observed"]), current) if a else {},
+    vendor = rpm_vendor.assessment(db, detail, stale, vendor_sources) if vendor_sources is not None else None
+    return dict(vendor=vendor, inventory=describe(detail, parse_time(a["observed"]), current) if a else {},
         method=collection_method(detail), team=tags["team"] if tags else "", environment=tags["environment"] if tags else "",
         compliance=compliance, reboot={True:"Required", False:"No", None:"Unknown"}[hint], id=host["id"],label=host["label"],status=a["status"] if a else "never",
         stale=stale,observed=a["observed"] if a else None,received=a["received"] if a else None,
@@ -242,11 +246,13 @@ def create_app(config=None):
     app.config.from_mapping(DATABASE=os.environ.get("ERRATALENS_DB","data/erratalens.sqlite3"),
         ADMIN_PASSWORD=os.environ.get("ERRATALENS_ADMIN_PASSWORD",""),DEMO=os.environ.get("ERRATALENS_DEMO")=="1",
         FEEDS=os.environ.get("ERRATALENS_FEEDS", "1") != "0",
+        RPM_SOURCES=os.environ.get("ERRATALENS_RPM_SOURCES"),
         RISK_FILE=os.environ.get("ERRATALENS_RISK_FILE"),
         STALE_HOURS=24,MAX_CONTENT_LENGTH=2*1024*1024,NOW=now)
     if config: app.config.update(config)
     if not app.config["DEMO"] and len(app.config["ADMIN_PASSWORD"])<16:
         raise RuntimeError("Set ERRATALENS_ADMIN_PASSWORD (16+ characters), or use local demo mode")
+    app.config["RPM_CHANNELS"] = rpm_vendor.load_config(app.config["RPM_SOURCES"])
     local_context = risk.load_context(app.config["RISK_FILE"], CVE, ID)
     initialize(app.config["DATABASE"])
     def db():
@@ -326,7 +332,7 @@ def create_app(config=None):
         return render_template("risk_dashboard.html", **view)
 
     def assessed_host(row, current, policy, context):
-        host = summary(db(), row, current, app.config["STALE_HOURS"])
+        host = summary(db(), row, current, app.config["STALE_HOURS"], app.config["RPM_CHANNELS"])
         host["due"], host["deadline"] = sla.next_deadline(db(), host, policy, current)
         host["risk"] = risk.assess(host, context)
         host["exposure"] = context["overrides"].get(host["id"])
@@ -374,11 +380,41 @@ def create_app(config=None):
             return advisories.export_csv(view)
         return render_template("advisories.html", **view)
 
+    @app.get("/vendor")
+    def vendor_overview():
+        current = app.config["NOW"]()
+        hosts = []
+        for row, report in rpm_vendor.active_reports(db()):
+            stale = is_stale(row, current, app.config["STALE_HOURS"])
+            result = rpm_vendor.assessment(db(), report, stale, app.config["RPM_CHANNELS"])
+            hosts.append(dict(id=row["host_id"], label=row["label"], os=report["os_id"]+" "+report["os_version"],
+                              compliance=trends.compliance(row["status"], stale, report["advisories"]),
+                              count=result["count"], state=result["state"], updates=len(result["findings"]),
+                              gaps=result["gaps"]))
+        return render_template("vendor.html", hosts=hosts)
+
+    @app.cli.command("sync-rpm")
+    def sync_rpm():
+        """Update trusted RPM channels, including offline files."""
+        if app.config["DEMO"]:
+            raise click.ClickException("Disabled in demo mode")
+        failed = False
+        for source in rpm_vendor.active_sources(db(), app.config["RPM_CHANNELS"]):
+            if not app.config["FEEDS"] and not source.startswith("/"):
+                continue
+            rpm_vendor.sync(db(), source)
+            error = db().execute("SELECT error FROM rpm_channels WHERE source=?", (source,)).fetchone()[0]
+            failed = failed or bool(error)
+            click.echo(f"{source} · {error or 'OK'}")
+        if failed:
+            raise click.ClickException("RPM metadata refresh incomplete")
+
     @app.get("/hosts/<host_id>")
     def host_detail(host_id):
         host=db().execute("SELECT * FROM hosts WHERE id=?",(host_id,)).fetchone()
         if not host: abort(404)
-        item = assessed_host(host, app.config["NOW"](), sla.load_policy(db()), risk_context())
+        context = risk_context()
+        item = assessed_host(host, app.config["NOW"](), sla.load_policy(db()), context)
         rows = db().execute(
             """SELECT observed, received, status,
                       json_extract(payload, '$.collection_method') AS collection_method,
@@ -395,7 +431,7 @@ def create_app(config=None):
             advisory["url"] = advisories.vendor_link(item["finding_os"], item["finding_version"], advisory["id"])
             for name in advisory["packages"]:
                 packages.setdefault(name, []).append(advisory["id"])
-        return render_template("host.html", h=item, packages=packages, token=tag_token(host_id), history=history, demo=app.config["DEMO"])
+        return render_template("host.html", h=item, intel=context, packages=packages, token=tag_token(host_id), history=history, demo=app.config["DEMO"])
     @app.post("/api/v1/register")
     def register_api():
         # One-time, expiring credential is issued by an administrator.
@@ -488,7 +524,7 @@ def create_app(config=None):
             intelligence.start(app, connect, manual=True)
             return redirect(url_for("feed_admin", requested=1), code=303)
         return render_template("intelligence.html", token=management_token("feed-refresh"),
-                               **intelligence.status(db()))
+                               **intelligence.status(db(), app.config["RPM_CHANNELS"]))
 
     @app.get("/notifications")
     @app.get("/notifications.json", endpoint="notification_state", defaults={"poll": True})

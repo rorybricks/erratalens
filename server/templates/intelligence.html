@@ -2,16 +2,16 @@
 {% block title %}Intelligence · ErrataLens{% endblock %}
 {% block content %}
 <div class="row heading">
-  <div><h1>Vulnerability intelligence</h1><p>{{ target_count }} distinct {{ 'CVE' if target_count == 1 else 'CVEs' }} in the latest complete reports from active hosts</p></div>
+  <div><h1>Vulnerability intelligence</h1><p>{{ target_count }} distinct {{ 'CVE' if target_count == 1 else 'CVEs' }} from active reports and vendor matches</p></div>
   {% if config.FEEDS %}
   <form method="post"><input type="hidden" name="token" value="{{ token }}">
-    <button {% if running or not target_count %}disabled{% endif %}>Refresh feeds</button>
+    <button {% if running or (not target_count and not channels) %}disabled{% endif %}>Refresh feeds</button>
   </form>
   {% endif %}
 </div>
 {% if not config.FEEDS %}<p class="alert">Downloads disabled by ERRATALENS_FEEDS. Cached scores are still available.</p>
 {% elif running or request.args.get('requested') %}<p role="status">Refresh {{ 'in progress' if running else 'requested' }}. <a href="{{ url_for('feed_admin') }}">Check status</a></p>
-{% elif not target_count %}<p>No eligible CVEs yet. Downloads start when reports contain CVEs from supported years.</p>{% endif %}
+{% elif not target_count and not channels %}<p>No eligible CVEs yet. Downloads start when reports contain CVEs from supported years.</p>{% endif %}
 <section class="panel">
   <div class="panel-title"><h2>Feed health</h2></div>
   <div class="scroll"><table>
@@ -28,4 +28,12 @@
 </section>
 <p>Daily downloads use public bulk files. Only matching CVEs are cached. If a download fails, its previous data remains in use. Reload a host to see updated scores.</p>
 <p>CVSS measures severity. CISA KEV identifies known exploitation. FIRST EPSS estimates the probability of exploitation within 30 days.</p>
+{% if channels %}
+<section class="panel">
+  <div class="panel-title"><h2>RPM security metadata</h2><p>Last success is the server check time. Vendor publication may be older.</p></div>
+  <div class="scroll"><table><thead><tr><th>Platform</th><th>Source</th><th>Last success · UTC</th><th>Status</th></tr></thead>
+  <tbody>{% for c in channels %}<tr><td>{{ c.platforms|join(', ') }}</td><td>{{ c.source }}</td><td>{{ c.last }}</td>
+  <td>{{ c.error or ('Stale' if c.stale else 'Waiting' if c.last == 'Never' else 'Available') }}</td></tr>{% endfor %}</tbody></table></div>
+</section>
+{% endif %}
 {% endblock %}

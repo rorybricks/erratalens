@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Vendor assessment · ErrataLens{% endblock %}
+{% block content %}
+<div class="row heading">
+  <div><h1>RPM vendor assessment</h1><p>Compare installed RPMs with vendor security updates independently of host repositories.</p></div>
+  {% if g.is_admin %}<a class="button" href="{{ url_for('feed_admin') }}">Check feed health</a>{% endif %}
+</div>
+<section class="panel">
+  <div class="panel-title"><h2>Hosts with RPM inventory <span class="num">{{ hosts|length }}</span></h2></div>
+  {% if hosts %}
+  <div class="scroll"><table>
+  <thead><tr><th>Host</th><th>RPMs</th><th>Repository compliance</th><th>Vendor assessment</th><th>Fixes</th><th>Potential gaps</th></tr></thead>
+  <tbody>
+  {% for h in hosts %}<tr>
+    <td><a class="host" href="{{ url_for('host_detail',host_id=h.id,_anchor='vendor') }}">{{ h.label }}</a><small>{{ h.os }}</small></td>
+    <td>{{ h.count }}</td><td>{{ h.compliance }}</td><td>{{ h.state }}</td>
+    <td>{{ h.updates if h.updates or h.state == 'No matches' else '—' }}</td>
+    <td>{% if h.gaps %}<span class="badge danger">{{ h.gaps }}</span>{% else %}{{ h.gaps if h.gaps is not none else '—' }}{% endif %}</td>
+  </tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<div class="empty">No RPM inventories yet. Enable <code>include_rpms</code> on the agent or <code>erratalens_include_rpms</code> in Ansible.</div>{% endif %}
+</section>
+<p>A potential gap is a vendor package fix missing from a complete repository report. Check mirror synchronization, enabled channels, version locks and exclusions before drawing conclusions. A dash means the result is unavailable.</p>
+{% endblock %}

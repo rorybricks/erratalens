@@ -33,7 +33,7 @@
   <div><small>Reboot required</small><strong class="{{ 'urgent' if h.reboot == 'Required' else '' }}">{{ 'Yes' if h.reboot == 'Required' else h.reboot }}</strong><span>Latest reboot check</span></div>
 </div>
 <section id="risk" class="panel risk-panel">
-  <div class="row"><h2>Patch risk {{ badge(h.risk) }}</h2>
+  <div class="row"><h2>{{ "Repository patch risk" if h.vendor.count else "Patch risk" }} {{ badge(h.risk) }}</h2>
   {% if h.risk.score is not none %}<span>{{ h.risk.score }} / 100</span>{% endif %}</div>
   {% if h.risk.factors %}
   <ul>{% for label, points in h.risk.factors.items() %}<li>{{ label }} <b>+{{ points }}</b></li>{% endfor %}</ul>
@@ -48,8 +48,9 @@
   </details>
   <small>Missing intelligence adds no points. Cached data may be out of date.{% if g.is_admin %} <a href="{{ url_for('feed_admin') }}">Check feed health</a>{% endif %}</small>
   {% elif h.risk.score is none %}<small>A fresh, complete check is required to score this host.</small>
-  {% else %}<small>No pending advisories in the repositories checked.</small>{% endif %}
+  {% else %}<small>No pending advisories in the repositories checked.{% if h.vendor.findings %} <a href="#vendor">Vendor updates found outside this score.</a>{% endif %}</small>{% endif %}
 </section>
+{% include "vendor_details.html" %}
 <div class="host-tabs">
 {% for tab in ['Overview','Advisories','Packages','Repositories','History'] %}
 <input class="tab-control" type="radio" name="view" autocomplete="off" id="view-{{ tab }}" {% if loop.first %}checked{% endif %}>

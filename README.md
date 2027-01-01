@@ -44,12 +44,17 @@ Select a host to inspect its inventory and pending advisories. Click either scre
 
 The Flask/SQLite server and Python agent share a versioned report API.
 The synthetic demo runs without a managed Linux host. The DNF collector
-targets AlmaLinux and RHEL 8–10, Rocky Linux 8–10, CentOS Stream 9–10 and
+targets AlmaLinux, RHEL, Oracle Linux and Rocky Linux 8–10, CentOS Stream 9–10 and
 Fedora 42+ with DNF5. See [DNF setup and repository defaults](client/README.md#dnf).
 CentOS Stream mirrors often omit security metadata. These checks show
 **Unknown** until the required repositories publish advisory data.
 
 ErrataLens reports **pending vendor security advisories in checked repositories**. It is not a comprehensive vulnerability scanner, does not install patches or reboot hosts, and never treats failed or incomplete collection as proof a host is secure.
+
+For hosts behind internal mirrors, enable the optional
+[server-side RPM vendor assessment](server/README.md#rpm-vendor-assessment).
+Open **Fleet → RPM vendor assessment** to find missing security fixes even
+when a host reports no available updates.
 
 | Component | Location |
 |---|---|

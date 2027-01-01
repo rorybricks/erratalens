@@ -43,6 +43,18 @@ def runner(output="",stderr="",updateinfo=True,checksum_ok=True):
     return invoke
 
 class CollectorTests(unittest.TestCase):
+    def test_package_upload_opt_in(self):
+        with patch.object(agent, "os_info", return_value=dict(ID="rocky", VERSION_ID="9")), \
+                patch.object(agent, "inventory", return_value={}), patch.object(agent, "reboot_hint", return_value={}), \
+                patch.object(agent, "installed_packages") as packages:
+            args = ("lab", ["baseos"], lambda _: ("fresh", []))
+            self.assertNotIn("rpms", agent.build_report(*args))
+            self.assertNotIn("rpms", agent.build_report(*args, include_rpms=True, collect_inventory=False))
+            packages.assert_not_called()
+            rpm = dict(name="test", epoch=0, version="1", release="2", arch="x86_64")
+            packages.return_value = [rpm, dict(rpm, name="gpg-pubkey")]
+            self.assertEqual(agent.build_report(*args, include_rpms=True)["rpms"], [rpm])
+
     def test_rpm_distributions(self):
         for distro, version in (("fedora", "43"), ("rocky", "8.10"), ("rocky", "9.6"),
                                 ("rocky", "10.0"), ("centos", "9"), ("centos", "10")):

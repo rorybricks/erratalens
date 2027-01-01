@@ -279,3 +279,4 @@ dialog.management{position:relative;max-width:min(100%,520px);border:1px solid v
 .risk-results .scroll{max-height:420px}
 .risk-results th{position:sticky;top:0;background:#f7f9fc}
 .risk-results td{overflow-wrap:anywhere}
+.vendor-results{max-height:460px}.vendor-results td{overflow-wrap:anywhere;font-size:13px}.vendor-results th{position:sticky;top:0}
