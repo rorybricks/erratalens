@@ -183,8 +183,27 @@ Read [the API contract](../docs/api.md) and [agent instructions](../client/READM
 Open a host to assign its group and environment. Clear either field to remove
 the tag. Tags live in SQLite and stay in place when a host uploads a new report.
 
-Group and environment set the scope of the summary cards. The other filters
-narrow the table and exports. Click a severity bar or host action to filter.
+Group and environment set the scope of the summary cards. Select the seven-day
+compliance chart to open **History** with the same scope. Days without hosts
+appear as gaps. Select a severity bar or host action to see the hosts behind
+that count. These shortcuts retain group and environment and replace other
+table filters.
+
+**Next deadline** uses the earliest rated advisory deadline on each host.
+**Overdue** includes hosts at or past that deadline. **Due within 72h**
+covers the next three days and excludes already overdue hosts. **On track**
+means the earliest deadline is further away. **Unrated** means pending
+advisories have no known deadline. **Clear** means no pending advisories.
+Stale, missing, partial and failed checks show **Unknown**. See **Patch SLAs**
+for individual advisory deadlines.
+
+Filter by operating system and version or sort hosts by severity counts,
+total advisories, earliest deadline or oldest complete check (never first).
+The table shows up to 25 hosts per page. Bookmark the URL to reuse a view.
+CSV and PDF exports cover all matching hosts in the selected order. The
+CSV appends `Host deadline status` and `Next host deadline UTC` to each row.
+These apply to the host even when the search selects just one advisory.
+
 Search accepts a host label, host ID, advisory ID or CVE substring. A CVE
 and severity must match the same advisory. The table shows each host's full
 severity breakdown alongside matching entries. CSV includes package details,

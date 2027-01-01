@@ -79,3 +79,13 @@ def dashboard(db, args, current, stale_hours):
     oldest = min((t for t in tasks if t["seen"]), key=lambda t: t["seen"], default=None)
     return dict(view, policy=policy, series=series, today=series[-1], environments=environments,
                 tasks=tasks, oldest=oldest, soon=sum(t["status"] == "Due soon" for t in tasks))
+
+
+def next_deadline(db, host, policy, current):
+    """Classify a host by its earliest rated deadline from a fresh check."""
+    if host["compliance"] != "Pending":
+        return None, "Unknown" if host["compliance"] == "Unknown" else "Clear"
+    seen = first_seen(db, host["id"], host["finding_os"], host["finding_version"])
+    deadlines = (deadline(current, seen.get(item["id"]), policy.get(item["severity"]))
+                 for item in host["findings"])
+    return min((pair for pair in deadlines if pair[0]), default=(None, "Unrated"))

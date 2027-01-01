@@ -225,3 +225,30 @@ dialog.management{position:relative;max-width:min(100%,520px);border:1px solid v
 .account-form [role=alert]{color:#9e3036}
 .account-create summary{cursor:pointer;font-weight:700;color:var(--accent)}
 .account-create form{margin-top:20px}
+
+/* Fleet summary and host navigation */
+.fleet-summary{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.fleet-summary .card{padding:18px}
+.fleet-summary .ringrow{gap:12px}
+.fleet-summary .ring{width:93px}
+.fleet-summary .ringrow strong{font-size:20px}
+.fleet-summary .action{height:31px;font-size:13px;gap:8px}
+.fleet-summary .action b{font-size:16px;font-variant-numeric:tabular-nums}
+.action-dot{width:8px;height:8px;border-radius:50%;background:currentColor}
+.trend a{display:block;color:#07695f;text-decoration:none;font-size:12px;font-weight:600}
+.trend a:hover{text-decoration:underline}
+.trend svg{display:block;width:100%;height:88px;margin-bottom:6px}
+.fleet time{white-space:nowrap}
+.fleet-pages{display:flex;justify-content:center;align-items:center;gap:20px;padding:18px;border-top:1px solid var(--line);font-size:14px}
+.fleet-filters{display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+.fleet-filters input{grid-column:span 2}
+.fleet-filters select{max-width:none;width:100%}
+@media(max-width:1110px){
+  .fleet-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .fleet-summary .card:last-child{grid-column:auto}
+  .fleet-filters{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(max-width:700px){
+  .fleet-summary{grid-template-columns:1fr}
+  .fleet-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
