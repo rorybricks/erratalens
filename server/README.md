@@ -119,8 +119,10 @@ reporting token hashes, revocations and form replay protection.
 Keep the same server URL and trusted TLS identity. Agents store the URL
 and their own credentials locally. The Ansible controller also keeps its
 own state. Preserve these files to keep existing registrations working.
-Version 2 backups include named users, salted password hashes, roles,
-enabled status and account history. Restore before creating users on the
+Version 3 backups preserve host exposure overrides, named users, salted
+password hashes, roles, enabled status and account history. Version 2
+imports keep accounts and default to risk file exposure settings. The
+downloaded intelligence cache is rebuilt by the next synchronization. Restore before creating users on the
 destination. Version 1 backups still import without named accounts.
 The backup excludes browser sessions, the built-in admin password, proxy configuration, TLS keys,
 Quadlet, environment file and client or controller files.
@@ -237,17 +239,56 @@ For pending advisories, add the following points and cap the result at 100.
 | Base | Highest vendor weight (Critical 60, Important 40, Moderate 20, unrated 20, Low 5) or highest matched CVSS × 6 rounded to an integer, whichever is higher |
 | Advisory volume | 2 per additional distinct advisory, at most 10 |
 | Earliest rated deadline | 10 if overdue or 5 if due within 72 hours |
-| Known exploitation | 20 once if any pending CVE is listed |
+| Exploitation | 20 once for any KEV match, otherwise 10 × highest EPSS probability rounded to an integer |
 | Internet exposure | 10 once if the host ID is listed |
 
 Bands are Low (1–19), Medium (20–39), High (40–69) and Critical (70–100).
 For example, a host with one Critical and four other advisories, including
 an overdue patch, scores 60 + 8 + 10 = **78 · Critical**.
 
+### Vulnerability intelligence
+
+On the standard Gunicorn `wsgi:app` deployment and in the container, a
+background worker checks every five minutes and refreshes once per 24
+hours. The first run starts at startup if eligible CVEs are present.
+The shared SQLite database coordinates workers. Demo mode never downloads
+feeds. Administrators can open **Intelligence** to see last successful
+sync times in UTC, cached match counts and errors. Select **Refresh feeds**
+to start an asynchronous update, then **Check status**. Reload Fleet or a
+host to see recalculated scores. No new agent report is needed.
+
+The server downloads public bulk files over HTTPS. It sends no individual
+CVE lists, host IDs, addresses or credentials. Only the years needed for
+NVD files are visible in request paths. Allow outbound HTTPS to the sources
+below and their download redirects. Annual NVD files can use substantial
+bandwidth on fleets spanning many years.
+
+- [NVD](https://nvd.nist.gov/vuln/data-feeds) annual JSON 2.0 files from
+  `nvd.nist.gov` supply CVSS base scores. The newest available metric
+  version takes precedence, with a primary rating preferred.
+- [CISA KEV](https://github.com/cisagov/kev-data) via `raw.githubusercontent.com`
+  lists vulnerabilities known to have been exploited.
+- [FIRST EPSS](https://www.first.org/epss/) via `epss.cyentia.com` estimates
+  exploitation in the next 30 days. A 0.8 probability adds 8 points when
+  there is no known exploitation. The host page shows the highest match.
+
+The worker matches CVEs from 1999 through the current year in the latest
+complete reports on active hosts. It stores matching values in SQLite.
+Each source updates independently. A failed download keeps the last good
+values. New CVEs may have no matches until the next successful refresh.
+Missing data adds no points. Cached values remain in use even when stale.
+For offline operation set `ERRATALENS_FEEDS=0` and restart the server to
+disable both automatic and manual downloads.
+
+Administrators can open a host, expand **Edit group, environment and exposure**
+and set **Internet-facing** to **Yes** or **No**. This overrides the local
+file. Select **Use risk file** to remove the override. No automatic exposure
+detection is performed.
+
 ### Optional risk data
 
-By default ErrataLens uses vendor severity, advisory count and patch deadlines.
-It makes no external lookups. To include other factors, set `ERRATALENS_RISK_FILE`
+Local CVSS scores override NVD values for matching CVEs. Local known
+exploitation entries supplement CISA KEV. Set `ERRATALENS_RISK_FILE`
 to a trusted UTF-8 JSON file on the server. All three fields are optional.
 Replace these synthetic examples with your own data.
 

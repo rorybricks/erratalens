@@ -45,10 +45,16 @@ def assess(host, context):
     if urgency:
         factors[host["deadline"]] = urgency
     exploited = sorted(cves & context["known_exploited"])
+    probabilities = context.get("epss", {})
+    probability, epss_cve = max(((probabilities[c], c) for c in cves if c in probabilities),
+                                default=(None, None))
     if exploited:
         factors["Known exploitation"] = 20
+    elif probability and round(probability * 10):
+        factors["EPSS"] = round(probability * 10)
     if host["id"] in context["exposed_hosts"]:
         factors["Internet-facing host"] = 10
     score = min(100, sum(factors.values()))
     band = next(name for name, threshold in BANDS.items() if score >= threshold)
-    return dict(score=score, band=band, factors=factors, exploited=exploited)
+    return dict(score=score, band=band, factors=factors, exploited=exploited,
+                cvss=cvss, cvss_cve=source, epss=probability, epss_cve=epss_cve)

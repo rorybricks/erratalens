@@ -22,6 +22,7 @@ import backup
 import trends
 import sla
 import risk
+import intelligence
 from inventory import describe, validate_inventory
 from fleet import fleet_view, export_report
 import click
@@ -164,7 +165,7 @@ def initialize(path):
     Path(path).parent.mkdir(parents=True,exist_ok=True)
     with connect(path) as db:
         db.execute("PRAGMA journal_mode=WAL")
-        db.executescript(SCHEMA + accounts.SCHEMA)
+        db.executescript(SCHEMA + accounts.SCHEMA + intelligence.SCHEMA)
         advisories.initialize_history(db)
 
 def latest(db, host_id, complete=False, limit=1):
@@ -239,12 +240,13 @@ def create_app(config=None):
     app=Flask(__name__)
     app.config.from_mapping(DATABASE=os.environ.get("ERRATALENS_DB","data/erratalens.sqlite3"),
         ADMIN_PASSWORD=os.environ.get("ERRATALENS_ADMIN_PASSWORD",""),DEMO=os.environ.get("ERRATALENS_DEMO")=="1",
+        FEEDS=os.environ.get("ERRATALENS_FEEDS", "1") != "0",
         RISK_FILE=os.environ.get("ERRATALENS_RISK_FILE"),
         STALE_HOURS=24,MAX_CONTENT_LENGTH=2*1024*1024,NOW=now)
     if config: app.config.update(config)
     if not app.config["DEMO"] and len(app.config["ADMIN_PASSWORD"])<16:
         raise RuntimeError("Set ERRATALENS_ADMIN_PASSWORD (16+ characters), or use local demo mode")
-    context = risk.load_context(app.config["RISK_FILE"], CVE, ID)
+    local_context = risk.load_context(app.config["RISK_FILE"], CVE, ID)
     initialize(app.config["DATABASE"])
     def db():
         if "db" not in g: g.db=connect(app.config["DATABASE"])
@@ -293,14 +295,22 @@ def create_app(config=None):
         tags = [request.form.get(key, "").strip() for key in ("team", "environment")]
         if any(len(value) > 48 or not value.isprintable() for value in tags):
             abort(400)
+        exposure = request.form.get("exposure")
+        if exposure not in (None, "inherit", "0", "1"):
+            abort(400)
         with db():
             db().execute("INSERT OR REPLACE INTO host_tags VALUES (?,?,?)", (host_id, *tags))
+            if exposure == "inherit":
+                db().execute("DELETE FROM exposure WHERE host_id=?", (host_id,))
+            elif exposure is not None:
+                db().execute("INSERT OR REPLACE INTO exposure VALUES (?,?)", (host_id, int(exposure)))
         return redirect(url_for("host_detail", host_id=host_id), code=303)
 
-    def assessed_host(row, current, policy):
+    def assessed_host(row, current, policy, context):
         host = summary(db(), row, current, app.config["STALE_HOURS"])
         host["due"], host["deadline"] = sla.next_deadline(db(), host, policy, current)
         host["risk"] = risk.assess(host, context)
+        host["exposure"] = context["overrides"].get(host["id"])
         host["band"] = host["risk"]["band"]
         return host
 
@@ -310,7 +320,8 @@ def create_app(config=None):
         current = app.config["NOW"]()
         rows = db().execute("SELECT * FROM active_hosts ORDER BY label, id")
         policy = sla.load_policy(db())
-        hosts = [assessed_host(row, current, policy) for row in rows]
+        context = intelligence.cached(db(), local_context)
+        hosts = [assessed_host(row, current, policy, context) for row in rows]
         view = fleet_view(hosts, request.args, SEVERITIES)
         view.update(demo=app.config["DEMO"], generated=stamp(current)[:16].replace("T", " "))
         if fmt:
@@ -348,7 +359,7 @@ def create_app(config=None):
     def host_detail(host_id):
         host=db().execute("SELECT * FROM hosts WHERE id=?",(host_id,)).fetchone()
         if not host: abort(404)
-        item = assessed_host(host, app.config["NOW"](), sla.load_policy(db()))
+        item = assessed_host(host, app.config["NOW"](), sla.load_policy(db()), intelligence.cached(db(), local_context))
         rows = db().execute(
             """SELECT observed, received, status,
                       json_extract(payload, '$.collection_method') AS collection_method,
@@ -446,6 +457,19 @@ def create_app(config=None):
         if app.config["DEMO"] or not hmac.compare_digest(
                 request.form.get("token", "").encode(), expected.encode()):
             abort(403)
+
+    @app.route("/intelligence", methods=["GET", "POST"])
+    def feed_admin():
+        if app.config["DEMO"]:
+            abort(403)
+        if request.method == "POST":
+            check_management("feed-refresh")
+            if not app.config["FEEDS"]:
+                abort(403)
+            intelligence.start(app, connect, manual=True)
+            return redirect(url_for("feed_admin", requested=1), code=303)
+        return render_template("intelligence.html", token=management_token("feed-refresh"),
+                               **intelligence.status(db()))
 
     @app.get("/notifications")
     @app.get("/notifications.json", endpoint="notification_state", defaults={"poll": True})

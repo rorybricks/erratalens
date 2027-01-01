@@ -17,13 +17,16 @@ V1_TABLES = {
     "patch_policy": "severity,days",
     "submitted_host_forms": "digest,expires",
 }
-TABLES = {
+V2_TABLES = {
     **V1_TABLES,
     "users": "username,password_hash,role,enabled",
     "user_events": "created,actor,action,target",
 }
+TABLES = {**V2_TABLES, "exposure": "host_id,exposed"}
 V1_HEADER = b'{"erratalens_backup":1}\n'
-HEADER = b'{"erratalens_backup":2}\n'
+V2_HEADER = b'{"erratalens_backup":2}\n'
+HEADER = b'{"erratalens_backup":3}\n'
+VERSIONS = {V1_HEADER: V1_TABLES, V2_HEADER: V2_TABLES, HEADER: TABLES}
 MAX_LINE = 32 * 1024 * 1024
 WEB_LIMIT = 512 * 1024 * 1024
 INVALID = (ValueError, RecursionError, OverflowError, sqlite3.IntegrityError)
@@ -50,10 +53,11 @@ def export_data(db, output):
 
     with db:
         db.execute("BEGIN")
-        # Standalone exports from older containers have no account tables.
-        has_users = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone()
-        write(HEADER if has_users else V1_HEADER)
-        tables = TABLES if has_users else V1_TABLES
+        # Standalone exports can run inside older containers.
+        names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        header = V1_HEADER if "users" not in names else V2_HEADER if "exposure" not in names else HEADER
+        write(header)
+        tables = VERSIONS[header]
         for table, columns in tables.items():
             write(json.dumps(table).encode() + b"\n")
             for row in db.execute(f"SELECT {columns} FROM {table}"):
@@ -66,7 +70,7 @@ def validate_row(table, row):
     for key, value in row.items():
         if value is None and key in ("token_hash", "restored") and table != "enrollments":
             continue
-        if key == "enabled":
+        if key in ("enabled", "exposed"):
             if type(value) is not int or value not in (0, 1):
                 raise ValueError
         elif key == "days":
@@ -119,9 +123,9 @@ def import_data(db, source):
         if not empty(db):
             raise NotEmpty
         header = read()
-        if header not in (V1_HEADER, HEADER):
+        if header not in VERSIONS:
             raise ValueError
-        tables = TABLES if header == HEADER else V1_TABLES
+        tables = VERSIONS[header]
         for table, columns in tables.items():
             if json.loads(read()) != table:
                 raise ValueError
