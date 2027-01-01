@@ -37,7 +37,7 @@ def snapshots(db, args, current, stale_hours, *, include_findings=False):
     # The receipt window excludes reports that were unavailable then, and
     # those already stale. Keep a host in the denominator even without a match.
     values = ",".join(["(?,?)"] * days)
-    fields = ("h.id, h.label, t.environment, r.payload" if include_findings else
+    fields = ("h.id, h.label, t.team, t.environment, r.payload" if include_findings else
               "CASE WHEN r.status='complete' THEN json_array_length(r.payload,'$.advisories') END AS pending")
     query = f"""
         WITH days(at, cutoff) AS (VALUES {values})

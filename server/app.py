@@ -22,6 +22,7 @@ import backup
 import trends
 import sla
 import risk
+import risk_dashboard as risk_views
 import intelligence
 from inventory import describe, validate_inventory
 from fleet import fleet_view, export_report
@@ -306,6 +307,24 @@ def create_app(config=None):
                 db().execute("INSERT OR REPLACE INTO exposure VALUES (?,?)", (host_id, int(exposure)))
         return redirect(url_for("host_detail", host_id=host_id), code=303)
 
+    def risk_context():
+        context = intelligence.cached(db(), local_context)
+        if app.config["DEMO"]:
+            context["known_exploited"].add("CVE-2099-0010")
+            context["exposed_hosts"].add("demo-web")
+            context["cvss"].update({"CVE-2099-0010": 9.8, "CVE-2099-0011": 7.5})
+            context["epss"].update({"CVE-2099-0010": .823, "CVE-2099-0011": .156, "CVE-2099-0012": .032})
+        return context
+
+    @app.get("/risk")
+    @app.get("/risk.<any(csv,pdf):fmt>")
+    def risk_dashboard(fmt=None):
+        view = risk_views.dashboard(db(), request.args, app.config["NOW"](), app.config["STALE_HOURS"], risk_context())
+        view["demo"] = app.config["DEMO"]
+        if fmt:
+            return risk_views.export(view, fmt)
+        return render_template("risk_dashboard.html", **view)
+
     def assessed_host(row, current, policy, context):
         host = summary(db(), row, current, app.config["STALE_HOURS"])
         host["due"], host["deadline"] = sla.next_deadline(db(), host, policy, current)
@@ -320,7 +339,7 @@ def create_app(config=None):
         current = app.config["NOW"]()
         rows = db().execute("SELECT * FROM active_hosts ORDER BY label, id")
         policy = sla.load_policy(db())
-        context = intelligence.cached(db(), local_context)
+        context = risk_context()
         hosts = [assessed_host(row, current, policy, context) for row in rows]
         view = fleet_view(hosts, request.args, SEVERITIES)
         view.update(demo=app.config["DEMO"], generated=stamp(current)[:16].replace("T", " "))
@@ -359,7 +378,7 @@ def create_app(config=None):
     def host_detail(host_id):
         host=db().execute("SELECT * FROM hosts WHERE id=?",(host_id,)).fetchone()
         if not host: abort(404)
-        item = assessed_host(host, app.config["NOW"](), sla.load_policy(db()), intelligence.cached(db(), local_context))
+        item = assessed_host(host, app.config["NOW"](), sla.load_policy(db()), risk_context())
         rows = db().execute(
             """SELECT observed, received, status,
                       json_extract(payload, '$.collection_method') AS collection_method,
@@ -741,7 +760,10 @@ def create_app(config=None):
                 prior = dict(raw, report_id=str(uuid.uuid4()), observed_at=stamp(when))
                 prior.pop("inventory")
                 prior.pop("reboot_required")
-                if (age + number) % 13 == 0:
+                if age == 29 and hid == "demo-web":
+                    prior["advisories"] = raw["advisories"][:2] + [
+                        dict(id="ALSA:DEMO-099", severity="Low", packages=["demo-old"], cves=["CVE-2099-0099"])]
+                elif (age + number) % 13 == 0:
                     prior.update(status="failed", repos=[], advisories=[])
                 elif (age // 3 + number) % 5 < 2:
                     prior["advisories"] = []

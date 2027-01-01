@@ -220,6 +220,36 @@ Upgrade the server before installing the updated client. Older servers
 reject the optional reboot field. Existing clients continue to work and
 show unknown reboot status.
 
+## Risk dashboard
+
+Open **Risk** at `/risk` to review 7, 30 or 90 days. Filter by group or
+environment. Administrators and read-only users can download the same
+view using **Export CSV** or **Export PDF**. For example, use
+`/risk.csv?days=7&environment=Production`. The CSV groups rows by the
+`Section` column. A blank average means no host could be scored.
+
+Each daily average includes fresh complete checks, including zero scores.
+The chart leaves a gap when no host qualifies. Each past day uses the last
+report available by the end of that UTC day. Today uses the latest report.
+The server recalculates past scores with the current intelligence cache,
+exposure settings, tags and SLA policy. It evaluates deadlines as of each
+day. Changes to these inputs can revise the entire curve. The database
+does not retain previous feed versions.
+
+- Select a band to open Fleet or a host to inspect its score.
+- The highest-risk table ranks up to ten hosts with pending advisories.
+  Internet-facing hosts appear in the critical list if a vendor rates an
+  advisory Critical or a linked CVE has a CVSS base score of at least 9.
+- Known exploitation includes CISA KEV and local entries. The EPSS table
+  ranks up to ten distinct CVEs by 30-day exploitation probability.
+  Repeated occurrences of the same CVE count once per host in both tables.
+- CVE changes compare the first and last day. A host needs a fresh complete
+  report on both dates with matching OS, version, architecture and repositories.
+  Each host and CVE pair counts once. Resolved means the CVE disappeared
+  from reported findings. Changes in vendor mapping can also cause that.
+- OS, group and environment tables show current coverage and average risk.
+  High or critical counts include scores of 40 or more.
+
 ## Patch risk
 
 On **Fleet**, select **Highest risk** or filter by **Risk band**. Open a score
