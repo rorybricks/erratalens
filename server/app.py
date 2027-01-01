@@ -21,6 +21,7 @@ import alerts
 import backup
 import trends
 import sla
+import risk
 from inventory import describe, validate_inventory
 from fleet import fleet_view, export_report
 import click
@@ -238,10 +239,12 @@ def create_app(config=None):
     app=Flask(__name__)
     app.config.from_mapping(DATABASE=os.environ.get("ERRATALENS_DB","data/erratalens.sqlite3"),
         ADMIN_PASSWORD=os.environ.get("ERRATALENS_ADMIN_PASSWORD",""),DEMO=os.environ.get("ERRATALENS_DEMO")=="1",
+        RISK_FILE=os.environ.get("ERRATALENS_RISK_FILE"),
         STALE_HOURS=24,MAX_CONTENT_LENGTH=2*1024*1024,NOW=now)
     if config: app.config.update(config)
     if not app.config["DEMO"] and len(app.config["ADMIN_PASSWORD"])<16:
         raise RuntimeError("Set ERRATALENS_ADMIN_PASSWORD (16+ characters), or use local demo mode")
+    context = risk.load_context(app.config["RISK_FILE"], CVE, ID)
     initialize(app.config["DATABASE"])
     def db():
         if "db" not in g: g.db=connect(app.config["DATABASE"])
@@ -294,15 +297,20 @@ def create_app(config=None):
             db().execute("INSERT OR REPLACE INTO host_tags VALUES (?,?,?)", (host_id, *tags))
         return redirect(url_for("host_detail", host_id=host_id), code=303)
 
+    def assessed_host(row, current, policy):
+        host = summary(db(), row, current, app.config["STALE_HOURS"])
+        host["due"], host["deadline"] = sla.next_deadline(db(), host, policy, current)
+        host["risk"] = risk.assess(host, context)
+        host["band"] = host["risk"]["band"]
+        return host
+
     @app.get("/")
     @app.get("/reports/<fmt>")
     def dashboard(fmt=None):
         current = app.config["NOW"]()
         rows = db().execute("SELECT * FROM active_hosts ORDER BY label, id")
-        hosts = [summary(db(), h, current, app.config["STALE_HOURS"]) for h in rows]
         policy = sla.load_policy(db())
-        for host in hosts:
-            host["due"], host["deadline"] = sla.next_deadline(db(), host, policy, current)
+        hosts = [assessed_host(row, current, policy) for row in rows]
         view = fleet_view(hosts, request.args, SEVERITIES)
         view.update(demo=app.config["DEMO"], generated=stamp(current)[:16].replace("T", " "))
         if fmt:
@@ -340,7 +348,7 @@ def create_app(config=None):
     def host_detail(host_id):
         host=db().execute("SELECT * FROM hosts WHERE id=?",(host_id,)).fetchone()
         if not host: abort(404)
-        item=summary(db(),host,app.config["NOW"](),app.config["STALE_HOURS"])
+        item = assessed_host(host, app.config["NOW"](), sla.load_policy(db()))
         rows = db().execute(
             """SELECT observed, received, status,
                       json_extract(payload, '$.collection_method') AS collection_method,

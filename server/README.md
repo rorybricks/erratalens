@@ -218,6 +218,58 @@ Upgrade the server before installing the updated client. Older servers
 reject the optional reboot field. Existing clients continue to work and
 show unknown reboot status.
 
+## Patch risk
+
+On **Fleet**, select **Highest risk** or filter by **Risk band**. Open a score
+for its breakdown. This local 0–100 scale helps prioritize patch work within
+the repositories checked. It does not estimate breach probability. Search
+and severity filters leave the whole host score intact. Fleet CSV appends
+`Host risk score` and `Host risk band`. The PDF includes both per host.
+
+A fresh complete check with no pending advisories scores **0 · Clear**.
+Missing, stale, failed and partial checks show **Unknown**, have a blank CSV
+score and sort after scored hosts. Review these under **Check reporting**.
+
+For pending advisories, add the following points and cap the result at 100.
+
+| Factor | Points |
+| --- | --- |
+| Base | Highest vendor weight (Critical 60, Important 40, Moderate 20, unrated 20, Low 5) or highest matched CVSS × 6 rounded to an integer, whichever is higher |
+| Advisory volume | 2 per additional distinct advisory, at most 10 |
+| Earliest rated deadline | 10 if overdue or 5 if due within 72 hours |
+| Known exploitation | 20 once if any pending CVE is listed |
+| Internet exposure | 10 once if the host ID is listed |
+
+Bands are Low (1–19), Medium (20–39), High (40–69) and Critical (70–100).
+For example, a host with one Critical and four other advisories, including
+an overdue patch, scores 60 + 8 + 10 = **78 · Critical**.
+
+### Optional risk data
+
+By default ErrataLens uses vendor severity, advisory count and patch deadlines.
+It makes no external lookups. To include other factors, set `ERRATALENS_RISK_FILE`
+to a trusted UTF-8 JSON file on the server. All three fields are optional.
+Replace these synthetic examples with your own data.
+
+```json
+{
+  "cvss": {"CVE-2099-0010": 9.8},
+  "known_exploited": ["CVE-2099-0010"],
+  "exposed_hosts": ["demo-web"]
+}
+```
+
+Use numeric CVSS base scores from 0 to 10, known exploited CVE IDs from
+a trusted source such as the CISA KEV catalog, and exact internet-facing
+host IDs. Missing entries provide no extra points and leave those signals
+unassessed. A match indicates known exploitation of the vulnerability.
+It does not establish that the host was compromised.
+
+For a container, mount the file read-only and use its path inside the
+container. Keep it readable by UID 10001. Maintain the file separately
+from database backups and restart the service after changes. A missing
+configured file or invalid data prevents startup. No agent update is required.
+
 ## Advisory explorer
 
 Open **Advisories** at `/advisories`. Search matches part of a CVE, advisory ID

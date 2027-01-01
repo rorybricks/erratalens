@@ -1,0 +1,3 @@
+{% macro badge(risk) -%}
+<span class="badge risk-badge {{ {'Critical':'Critical', 'High':'Important', 'Medium':'Moderate', 'Low':'Low', 'Clear':'good', 'Unknown':'muted'}[risk.band] }}">{% if risk.score is not none %}{{ risk.score }} · {% endif %}{{ risk.band }}</span>
+{%- endmacro %}

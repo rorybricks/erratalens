@@ -590,6 +590,33 @@ class AppTests(unittest.TestCase):
         self.assertEqual(self.state()["compliance"], "Unknown")
         self.assertEqual(self.state()["reboot"], "Unknown")
 
+    def test_host_risk_freshness_and_exports(self):
+        def risk_row(client):
+            export = client.get("/reports/csv?sort=risk", headers=self.admin)
+            row = next(csv.DictReader(io.StringIO(export.text)))
+            return row["Host risk score"], row["Host risk band"]
+
+        self.assertEqual(risk_row(self.client), ("", "Unknown"))
+        self.send()
+        self.assertEqual(risk_row(self.client), ("40", "High"))
+        self.assertIn("Lab VM", self.client.get("/?band=High", headers=self.admin).text)
+        self.assertNotIn("Lab VM", self.client.get("/?band=Low", headers=self.admin).text)
+        path = Path(self.temp.name) / "risk.json"
+        path.write_text(json.dumps(dict(cvss={"CVE-2099-0001": 9.8}, known_exploited=["CVE-2099-0001"],
+                                        exposed_hosts=["lab"])))
+        client = create_app(dict(self.app.config, RISK_FILE=path)).test_client()
+        self.assertEqual(risk_row(client), ("89", "Critical"))
+        detail = client.get("/hosts/lab", headers=self.admin).text
+        for label in ("89 / 100", "Known exploitation", "Internet-facing host", "CVSS 9.8"):
+            self.assertIn(label, detail)
+        self.clock += timedelta(days=2)
+        self.assertEqual(risk_row(client), ("", "Unknown"))
+        for status in ("partial", "failed"):
+            self.send(self.next(status=status, repos=[], advisories=[]))
+            self.assertEqual(risk_row(client), ("", "Unknown"))
+        self.send(self.next(advisories=[]))
+        self.assertEqual(risk_row(client), ("0", "Clear"))
+
     def test_fleet_deadlines_and_trend_scope(self):
         def fleet(**filters):
             return self.client.get("/", headers=self.admin, query_string=filters).text

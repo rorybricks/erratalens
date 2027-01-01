@@ -6,6 +6,10 @@ A lightweight, self-hosted dashboard for pending Linux security advisories and c
 
 The [local demo](#quick-local-demo) shows four fictional hosts. The [fleet overview](server/README.md#fleet-overview) shows seven days of compliance and links to hosts with overdue patches, upcoming deadlines, reporting problems or pending reboots.
 
+Sort by **Highest risk** to prioritize hosts. Select a score to see its
+[patch risk breakdown](server/README.md#patch-risk), including optional CVSS,
+known exploitation and internet exposure data.
+
 [![Fleet overview showing one compliant host, one with pending updates and two with unknown compliance](docs/screenshots/fleet.png)](docs/screenshots/fleet.png)
 
 Open **Advisories** to [search across the fleet](server/README.md#advisory-explorer) by CVE, advisory ID or package. Expand a match to see which hosts reported it, then export the filtered results as CSV.
