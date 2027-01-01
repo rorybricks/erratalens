@@ -383,6 +383,67 @@ class AppTests(unittest.TestCase):
         self.assertEqual(view["today"]["total"], 1)
         self.assertEqual(view["today"]["percent"], 0)
 
+    def risk_rows(self, **filters):
+        response = self.client.get("/risk.csv", query_string=filters, headers=self.admin)
+        self.assertEqual(response.status_code, 200)
+        return list(csv.DictReader(io.StringIO(response.text)))
+
+    def test_risk_dashboard_access_scope_and_exports(self):
+        for endpoint in ("/risk", "/risk.csv", "/risk.pdf"):
+            self.assertEqual(self.client.get(endpoint).status_code, 401)
+            self.assertEqual(self.client.get(endpoint + "?days=8", headers=self.admin).status_code, 400)
+        for days in (7, 30, 90):
+            daily = [r for r in self.risk_rows(days=days) if r["Section"] == "Daily risk"]
+            self.assertEqual(len(daily), days)
+            self.assertEqual((daily[0]["Average"], daily[0]["Unknown"]), ("", "1"))
+        self.send()
+        with connect(self.path) as db:
+            db.execute("INSERT INTO host_tags VALUES ('lab','=Ops','Production')")
+            db.execute("INSERT INTO hosts VALUES (?,?,?,?,?)",
+                       ("extra", "Missing", "[]", None, stamp(self.clock)))
+        rows = self.risk_rows()
+        today = next(r for r in rows if r["Section"] == "Daily risk")
+        self.assertEqual((today["Scored"], today["Unknown"], today["Average"]), ("1", "1", "40.0"))
+        self.assertIn("'=Ops", [r["Group"] for r in rows])
+        self.assertIn("almalinux 10", [r["Operating system"] for r in rows])
+        self.assertNotIn("lab", [r["Host ID"] for r in self.risk_rows(environment="Staging")])
+        self.assertIn("lab", [r["Host ID"] for r in self.risk_rows(team="=Ops")])
+        self.assertTrue(self.client.get("/risk.pdf?days=90", headers=self.admin).data.startswith(b"%PDF-"))
+        self.assertIn("Highest-risk hosts", self.client.get("/risk", headers=self.admin).text)
+
+    def test_risk_changes_require_comparable_coverage(self):
+        self.send()
+        self.clock += timedelta(days=6)
+        def changes():
+            return [(r["Change"], r["CVE"]) for r in self.risk_rows(days=7) if r["Section"] == "CVE changes"]
+        self.assertEqual(changes(), [])
+        self.send(self.next(advisories=[dict(id="other", severity="Low", cves=["CVE-2099-0002"])]))
+        self.assertEqual(changes(), [("New", "CVE-2099-0002"), ("Resolved", "CVE-2099-0001")])
+        self.send(self.next(os_version="9", advisories=[]))
+        self.assertEqual(changes(), [])
+        self.send(self.next(status="failed", advisories=[], repos=[]))
+        self.assertEqual(changes(), [])
+
+    def test_risk_rankings_deduplicate_and_filter(self):
+        first, second = "CVE-2099-0001", "CVE-2099-0002"
+        self.send(self.next(advisories=[dict(id="a", severity="Important", cves=[first]),
+                                        dict(id="b", severity="Low", cves=[first, second])]))
+        with connect(self.path) as db:
+            db.executemany("INSERT INTO intelligence VALUES (?,?,?)", [
+                ("NVD CVSS", first, 9.5), ("CISA KEV", first, 1),
+                ("FIRST EPSS", first, .4), ("FIRST EPSS", second, .7)])
+            db.execute("INSERT INTO exposure VALUES ('lab',1)")
+        rows = self.risk_rows()
+        self.assertEqual([(r["CVE"], r["Hosts"]) for r in rows if r["Section"].startswith("Known exploited")],
+                         [(first, "1")])
+        self.assertEqual([r["CVE"] for r in rows if r["Section"].startswith("Highest EPSS")], [second, first])
+        self.assertEqual([r["Critical"] for r in rows if r["Section"].startswith("Internet-facing")], ["2"])
+        fleet = self.client.get("/reports/csv", headers=self.admin)
+        score = next(csv.DictReader(io.StringIO(fleet.text)))["Host risk score"]
+        self.assertEqual([r["Risk"] for r in rows if r["Section"] == "Highest-risk hosts"], [score])
+        self.clock += timedelta(days=2)
+        self.assertFalse(any(r["CVE"] or r["Risk"] for r in self.risk_rows()))
+
     def test_history_access_period_and_registration(self):
         for endpoint in ("/history", "/history.csv"):
             self.assertEqual(self.client.get(endpoint).status_code, 401)

@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Patch risk · ErrataLens{% endblock %}
+{% block content %}
+<div class="row heading">
+  <div><h1>Patch risk</h1><p>Fleet exposure and vulnerability trends · {{ generated }} UTC</p></div>
+  <div class="exports">{% for fmt in ['csv','pdf'] %}
+    <a class="button" href="{{ url_for('risk_dashboard', fmt=fmt, days=days, **filters) }}">Export {{ fmt|upper }}</a>
+  {% endfor %}</div>
+</div>
+{% include "snapshot_filters.html" %}
+<div class="metrics host-metrics">
+  <div><small>Average risk</small><strong>{{ today.mean if today.scored else '—' }}</strong><span>{{ today.scored }} of {{ today.total }} hosts scored</span></div>
+  <div><small>Known exploited CVEs</small><strong>{{ kev }}</strong><span>Distinct matches on scored hosts</span></div>
+  <div><small>Internet-facing hosts</small><strong>{{ exposed }}</strong><span>With critical advisories</span></div>
+  <div><small>New / resolved CVEs</small><strong>{{ (new|string ~ ' / ' ~ resolved|string) if compared else '—' }}</strong><span>{{ compared }} comparable host{{ '' if compared == 1 else 's' }}</span></div>
+</div>
+<div class="trend-charts risk-charts">
+  <section class="card trend">
+    <h2>Average patch risk</h2><p>Daily score out of 100 · Lower is better</p>
+    {% if series|selectattr('scored')|list %}
+    <svg viewBox="0 0 526 222" role="img" aria-label="Average daily risk. Values are listed under Daily risk.">
+    {% for tick in [0,25,50,75,100] %}
+      <line x1="42" x2="504" y1="{{ 185-1.7*tick }}" y2="{{ 185-1.7*tick }}" stroke="#dce4ef"/>
+      <text x="34" y="{{ 190-1.7*tick }}" text-anchor="end">{{ tick }}</text>
+    {% endfor %}
+    {% set step = 462/(days-1) %}
+    {% for p in series %}
+      {% set x = 42 + step*loop.index0 %}
+      {% if p.scored %}
+        {% if not loop.first and loop.previtem.scored %}
+        <line x1="{{ x-step }}" x2="{{ x }}" y1="{{ 185-1.7*loop.previtem.mean }}" y2="{{ 185-1.7*p.mean }}" stroke="#08766f" stroke-width="3"/>
+        {% endif %}
+        <circle cx="{{ x }}" cy="{{ 185-1.7*p.mean }}" r="{{ 2 if days==90 else 4 }}" fill="#08766f">
+          <title>{{ p.day }} · {{ p.mean }} / 100 · {{ p.scored }} scored</title>
+        </circle>
+      {% endif %}
+      {% if loop.first or loop.index0 == days//2 or loop.last %}
+        <text x="{{ x }}" y="213" text-anchor="{{ 'start' if loop.first else 'end' if loop.last else 'middle' }}">{{ p.day }}</text>
+      {% endif %}
+    {% endfor %}
+    </svg>
+    {% else %}<div class="empty">No fresh complete reports in this period.</div>{% endif %}
+  </section>
+  <section class="card risk-distribution">
+    <h2>Risk distribution</h2><p>Current hosts · Select a band to open Fleet</p>
+    <div class="bars">{% for band,n in distribution %}
+      <a href="{{ url_for('dashboard', band=band, sort='risk', **filters) }}">{{ band }}
+        <svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true">
+          <rect width="100" height="8" fill="#eef2f6"/>
+          <rect width="{{ 100*n/(today.total or 1) }}" height="8" fill="{{ {'Critical':'#d94058','High':'#ed8731','Medium':'#deb135','Low':'#5488da','Clear':'#098679','Unknown':'#8497ab'}[band] }}"/>
+        </svg><b>{{ n }}</b>
+      </a>
+    {% endfor %}</div>
+  </section>
+</div>
+<p class="snapshot">{{ note }} Gaps indicate days without scored hosts.</p>
+<div class="risk-tables">
+{% for title,columns,rows in sections %}
+<section class="panel risk-results">
+  <div class="panel-title"><h2>{{ title }}</h2>
+  {% if title == 'CVE changes' %}<p>{{ series[0].day }} to {{ today.day }} · Each CVE counts once per host. Both dates require a fresh complete check with matching OS, architecture and repositories. Resolved means no longer reported.</p>
+  {% elif title == 'Highest-risk hosts' %}<p>Top 10 with pending advisories</p>
+  {% elif title == 'Internet-facing hosts with critical advisories' %}<p>Vendor Critical severity or CVSS of at least 9.0</p>
+  {% elif title == 'Highest EPSS probabilities' %}<p>Top 10 estimated probabilities of exploitation in the next 30 days</p>
+  {% elif title == 'Known exploited vulnerabilities' %}<p>CISA KEV and local matches on scored hosts. Missing intelligence can leave vulnerabilities unlisted.</p>
+  {% endif %}</div>
+  {% if rows %}<div class="scroll"><table>
+  <thead><tr>{% for key in columns if key != 'Host ID' %}<th>{{ key }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for row in rows %}<tr>
+    {% for key in columns %}
+    {% set value = row[loop.index0] %}
+    {% if key != 'Host ID' %}<td>
+      {% if key == 'Host' %}<a href="{{ url_for('host_detail', host_id=row[columns.index('Host ID')], _anchor='risk') }}">{{ value }}</a>
+      {% elif key == 'CVE' and title != 'CVE changes' %}<a href="{{ url_for('dashboard', q=value, _anchor='hosts', **filters) }}">{{ value }}</a>
+      {% elif key == 'Band' %}<span class="badge {{ {'Critical':'Critical','High':'Important','Medium':'Moderate','Low':'Low'}[value] }}">{{ value }}</span>
+      {% else %}{{ value if value is not none else '—' }}{% if key == 'EPSS %' and value is not none %}%{% endif %}{% endif %}
+    </td>{% endif %}
+    {% endfor %}
+  </tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<div class="empty">{{ 'No comparable hosts for these dates.' if title == 'CVE changes' and not compared else 'No matching data.' }}</div>{% endif %}
+</section>
+{% endfor %}
+</div>
+{% endblock %}

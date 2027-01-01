@@ -14,6 +14,12 @@ daily by default. Set `ERRATALENS_FEEDS=0` for offline deployments.
 
 [![Fleet overview showing one compliant host, one with pending updates and two with unknown compliance](docs/screenshots/fleet.png)](docs/screenshots/fleet.png)
 
+Open **Risk** to [compare risk over time](server/README.md#risk-dashboard),
+review the highest-risk hosts and track new and resolved CVEs. The demo
+uses synthetic vulnerability intelligence and exposure settings.
+
+[![Risk dashboard with a 30-day trend, current risk distribution and vulnerability rankings](docs/screenshots/risk.png)](docs/screenshots/risk.png)
+
 Open **Advisories** to [search across the fleet](server/README.md#advisory-explorer) by CVE, advisory ID or package. Expand a match to see which hosts reported it, then export the filtered results as CSV.
 
 [![Advisory explorer showing three hosts with the same critical advisory and two checks to revisit](docs/screenshots/explorer.png)](docs/screenshots/explorer.png)

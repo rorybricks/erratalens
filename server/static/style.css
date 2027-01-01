@@ -263,3 +263,19 @@ dialog.management{position:relative;max-width:min(100%,520px);border:1px solid v
 .risk-panel small{margin-top:5px}
 .risk-panel summary{cursor:pointer;color:var(--accent);font-size:14px;font-weight:600}
 .risk-panel details p{margin:8px 0;font-size:14px}
+
+.risk-charts .trend>svg{height:auto}
+.risk-distribution h2{margin-bottom:5px}
+.risk-distribution p{font-size:13px}
+.risk-charts .bars a{height:36px;grid-template-columns:78px 1fr 54px}
+.risk-tables{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.risk-results{margin:0}
+.risk-results:last-child{grid-column:1/-1}
+.risk-results table{min-width:0}
+.risk-results td,.risk-results th{padding:12px 14px;font-size:13px}
+.risk-results th{font-size:11px}
+@media(max-width:980px){.risk-tables{grid-template-columns:1fr}}
+@media(max-width:540px){.risk-results table{min-width:450px}}
+.risk-results .scroll{max-height:420px}
+.risk-results th{position:sticky;top:0;background:#f7f9fc}
+.risk-results td{overflow-wrap:anywhere}
