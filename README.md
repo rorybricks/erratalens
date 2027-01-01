@@ -119,6 +119,9 @@ Run `make` from the repository root with GNU Make, Docker BuildKit and dpkg-deb.
 The individual targets are `make deb`, `make rpm`, `make container` and `make quadlet`.
 GitHub Actions also provides the Debian and Ubuntu client package, unsigned EL9 and SUSE RPMs and a
 server bundle with the matching image archive and rootless Podman unit.
+Choose one bundle for the server host. Use `erratalens-server` for AMD64
+(x86-64) or `erratalens-server-arm64` for ARM64 (AArch64). Both contain
+the same filenames.
 Extract the artifacts into `dist/` to use these commands.
 
 On the client, run `sudo dnf install ./dist/erratalens-client-*.rpm`.
@@ -159,9 +162,11 @@ for container commands, older source images and how to keep agents enrolled.
 ## Published server image
 
 After the tests, RPM build and container checks pass on a push to `main`,
-GitHub Actions publishes the tested archive to GHCR as
-`ghcr.io/rorybricks/erratalens:sha-<full-commit-SHA>`. The Quadlet in that
-run's server bundle uses the same tag, so you can skip the archive load
+GitHub Actions combines the two natively tested Linux images into one
+multi-architecture image on GHCR. Docker and Podman select AMD64 or ARM64
+automatically. Both architectures use
+`ghcr.io/rorybricks/erratalens:sha-<full-commit-SHA>`. Each server bundle's
+Quadlet uses the same tag, so you can skip the archive load
 when the host can reach GHCR. The current head of `main` also updates
 `ghcr.io/rorybricks/erratalens:latest`. Version tags remain unchanged.
 

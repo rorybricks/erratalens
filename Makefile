@@ -14,7 +14,7 @@ rpm: | dist
 	docker build -f client/rpm/Containerfile --output type=local,dest=dist .
 
 container: | dist
-	docker build -f server/Containerfile -t $(IMAGE) .
+	docker build $(if $(PLATFORM),--platform $(PLATFORM)) -f server/Containerfile -t $(IMAGE) .
 	docker save -o dist/erratalens-$(VERSION).tar $(IMAGE)
 
 quadlet: | dist
