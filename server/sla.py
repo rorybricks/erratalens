@@ -19,9 +19,28 @@ def record(bucket, state):
     bucket[state] += 1
 
 
-def dashboard(db, args, current, stale_hours):
+def load_policy(db):
     policy = DEFAULTS.copy()
     policy.update(db.execute("SELECT severity, days FROM patch_policy"))
+    return policy
+
+
+def first_seen(db, host_id, distro, version):
+    return dict(db.execute("""SELECT advisory, observed FROM first_seen
+        WHERE host_id=? AND distro=? AND version=?""", (host_id, distro, version)))
+
+
+def deadline(now, seen, days):
+    if not seen or not days:
+        return None, "Unrated"
+    due = datetime.fromisoformat(seen) + timedelta(days=days)
+    if now >= due:
+        return due, "Overdue"
+    return due, "Due soon" if due - now <= SOON else "On track"
+
+
+def dashboard(db, args, current, stale_hours):
+    policy = load_policy(db)
     view, points, rows = snapshots(db, args, current, stale_hours, include_findings=True)
     latest = next(reversed(points))
     environments = {}
@@ -29,11 +48,7 @@ def dashboard(db, args, current, stale_hours):
     for point in points.values():
         point.update(counts())
 
-    @lru_cache(maxsize=256)
-    def first_seen(host_id, distro, version):
-        return dict(db.execute("""SELECT advisory, observed FROM first_seen
-            WHERE host_id=? AND distro=? AND version=?""", (host_id, distro, version)))
-
+    cached_seen = lru_cache(maxsize=256)(first_seen)
     for row in rows:
         at = row["at"]
         today = at == latest
@@ -43,18 +58,12 @@ def dashboard(db, args, current, stale_hours):
             state = "within"
             now = datetime.fromisoformat(at)
             for item in report["advisories"]:
-                seen = first_seen(row["id"], report["os_id"], report["os_version"]).get(item["id"])
-                days = policy.get(item["severity"])
-                due = datetime.fromisoformat(seen) + timedelta(days=days) if seen and days else None
-                if due is None:
-                    if state != "overdue":
-                        state = "unknown"
-                    status = "Unrated"
-                elif now >= due:
+                seen = cached_seen(db, row["id"], report["os_id"], report["os_version"]).get(item["id"])
+                due, status = deadline(now, seen, policy.get(item["severity"]))
+                if status == "Overdue":
                     state = "overdue"
-                    status = "Overdue"
-                else:
-                    status = "Due soon" if due - now <= SOON else "On track"
+                elif status == "Unrated" and state != "overdue":
+                    state = "unknown"
                 if today:
                     tasks.append(dict(host=row["id"], label=row["label"], environment=row["environment"],
                                       advisory=item["id"], severity=item["severity"], seen=seen,

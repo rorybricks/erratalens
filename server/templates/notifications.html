@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Notifications · ErrataLens{% endblock %}
+{% block content %}
+<div class="row heading">
+  <div><h1>Browser notifications</h1><p>Get desktop alerts for changes across the active fleet.</p></div>
+  <a class="button" href="#conditions">View current alerts</a>
+</div>
+<section class="panel management">
+  <h2>This browser</h2>
+  <p>Keep an ErrataLens tab open. Checks run about once a minute and may pause when the browser sleeps. Notifications show counts only.</p>
+  <p role="status" id="notification-status">Checking browser support…</p>
+  <noscript>Enable JavaScript to use notifications.</noscript>
+  <form id="notification-settings">
+    <fieldset disabled>
+      <legend>Notify me about</legend>
+      {% for key, name in categories.items() %}
+      <label><input type="checkbox" value="{{ key }}" checked> {{ name }}</label>
+      {% endfor %}
+      <label><input type="checkbox" value="recovered" checked> Recoveries for selected alerts</label>
+    </fieldset>
+    <div class="host-actions">
+      <button disabled type="submit">Enable notifications</button>
+      <button disabled type="button" id="test-notification">Send test</button>
+      <button hidden type="button" id="disable-notifications">Turn off</button>
+    </div>
+  </form>
+  <p class="snapshot">Enabling starts with a snapshot. Existing issues are listed below and won’t trigger a burst of alerts.</p>
+</section>
+<section class="panel" id="conditions">
+  <div class="row panel-title">
+    <div><h2>Current alerts</h2><p>All categories · {{ generated }} UTC · Hosts without a fresh check for 24 hours are flagged.</p></div>
+    <a href="{{ url_for('notifications') }}">Refresh list</a>
+  </div>
+  {% for item in active %}
+  <div class="host-actions management">
+    <div><a class="host" href="{{ url_for('host_detail', host_id=item.host) }}">{{ item.label }}</a><small>{{ item.host }}</small></div>
+    {% for kind, count in item.issues.items() %}
+    <a class="badge {{ 'danger' if kind in ('critical','overdue','failed') else 'warn' }}" href="{{ url_for('patch_sla') if kind in ('soon','overdue') else url_for('host_detail', host_id=item.host) }}">{{ categories[kind] }}{% if kind in ('critical','soon','overdue') %} · {{ count }}{% endif %}</a>
+    {% endfor %}
+  </div>
+  {% else %}<div class="empty">No active alerts.</div>{% endfor %}
+</section>
+{% endblock %}

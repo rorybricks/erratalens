@@ -1,7 +1,10 @@
 #!/bin/bash
 # Test the disposable signed repository on SLES and openSUSE Leap.
 set -euo pipefail
-zypper -n install --no-recommends python3 systemd
+# The Leap container's default CDN can be unavailable from GitHub runners.
+zypper -n addrepo --gpgcheck-strict \
+  'https://download.opensuse.org/distribution/leap/${releasever}/repo/oss/$basearch/' ci-oss
+zypper -n install --repo ci-oss --no-recommends python3 systemd
 rpm --import /site/suse/RPM-GPG-KEY-ErrataLens
 zypper -n addrepo --gpgcheck-strict file:///site/suse erratalens
 zypper -n refresh erratalens

@@ -24,6 +24,9 @@ jobs:
         env:
           PYTHONPATH: server
         run: python -m unittest discover -s tests -v
+      - name: Browser notification regression tests
+        if: matrix.python == '3.12'
+        run: node --test tests/notifications.test.js
       - name: Agent CLI
         run: |
           python client/erratalens-client.py --version

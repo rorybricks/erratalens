@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import advisories
+import alerts
 import backup
 import trends
 import sla
@@ -256,13 +257,19 @@ def create_app(config=None):
         auth=request.authorization
         if not auth or auth.type!="basic" or auth.username!="admin" or not hmac.compare_digest(str(auth.password or "").encode(),app.config["ADMIN_PASSWORD"].encode()):
             return Response("Authentication required",401,{"WWW-Authenticate":'Basic realm="ErrataLens"'})
+    @app.context_processor
+    def notification_script():
+        g.script_nonce = secrets.token_urlsafe(24)
+        return {"script_nonce": g.script_nonce}
+
     @app.after_request
     def headers(response):
         response.headers["Cache-Control"] = "public, max-age=86400" if request.endpoint == "site_icon" else "no-store"
         response.headers["X-Content-Type-Options"]="nosniff"
         response.headers["X-Frame-Options"]="DENY"
         response.headers["Referrer-Policy"]="no-referrer"
-        response.headers["Content-Security-Policy"]="default-src 'self'; style-src 'self'; script-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        scripts = f"'nonce-{g.script_nonce}'" if "script_nonce" in g else "'none'"
+        response.headers["Content-Security-Policy"]=f"default-src 'self'; style-src 'self'; script-src {scripts}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
         return response
     # Browsers may fetch site icons separately without dashboard credentials.
     @app.get("/favicon.ico", defaults={"filename": "favicon.ico"})
@@ -427,6 +434,16 @@ def create_app(config=None):
         if app.config["DEMO"] or not hmac.compare_digest(
                 request.form.get("token", "").encode(), expected.encode()):
             abort(403)
+
+    @app.get("/notifications")
+    @app.get("/notifications.json", endpoint="notification_state", defaults={"poll": True})
+    def notifications(poll=False):
+        now_at = app.config["NOW"]()
+        states, active = alerts.snapshot(db(), now_at, app.config["STALE_HOURS"])
+        if poll:
+            return jsonify(states=states)
+        return render_template("notifications.html", active=active, categories=alerts.CATEGORIES,
+                               generated=stamp(now_at)[:16].replace("T", " "), demo=app.config["DEMO"])
 
     @app.get("/backup")
     def backup_page(error=None):

@@ -112,6 +112,64 @@ class AppTests(unittest.TestCase):
         for action in ("import-backup", "export-backup"):
             self.assertEqual(self.app.test_cli_runner().invoke(args=[action]).exit_code, 1)
 
+    def notifications(self):
+        return self.client.get("/notifications.json", headers=self.admin).get_json()["states"]
+
+    def test_browser_notifications_access_and_privacy(self):
+        for path in ("/notifications", "/notifications.json", "/static/notifications.js"):
+            self.assertEqual(self.client.get(path).status_code, 401)
+        page = self.client.get("/notifications", headers=self.admin)
+        nonce = re.search(r'<script defer nonce="([^"]+)"', page.get_data(as_text=True))[1]
+        self.assertIn(f"script-src 'nonce-{nonce}'", page.headers["Content-Security-Policy"])
+        self.assertNotIn(nonce.encode(), self.client.get("/", headers=self.admin).data)
+        self.assertIn(b"Enable notifications", page.data)
+        self.assertEqual(self.send().status_code, 201)
+        feed = self.client.get("/notifications.json", headers=self.admin)
+        self.assertTrue(feed.cache_control.no_store)
+        for text in (b"Lab VM", b"lab", b"ALSA", b"CVE-", b"package-a", self.token.encode()):
+            self.assertNotIn(text, feed.data)
+        self.assertIn("script-src 'none'", feed.headers["Content-Security-Policy"])
+
+    def test_notification_conditions_and_missing_checks(self):
+        host = digest(json.dumps(["lab"]))
+        self.assertEqual(self.notifications()[host], {"stale": []})
+        self.clock += timedelta(hours=25)
+        self.assertTrue(self.notifications()[host]["stale"])
+        self.assertEqual(self.send(self.next(reboot_required=True)).status_code, 201)
+        state = self.notifications()[host]
+        self.assertFalse(state["stale"])
+        self.assertTrue(state["reboot"])
+        for status in ("failed", "partial"):
+            self.assertEqual(self.send(self.next(status=status, repos=[], advisories=[])).status_code, 201)
+            state = self.notifications()[host]
+            self.assertTrue(state["failed"])
+            self.assertNotIn("reboot", state)
+            self.assertNotIn("critical", state)
+        self.clock += timedelta(hours=25)
+        self.assertEqual(self.notifications()[host], {"stale": ["host"]})
+        self.assertEqual(self.send(self.next(advisories=[], reboot_required=False)).status_code, 201)
+        self.assertFalse(any(self.notifications()[host].values()))
+        self.management_post("/hosts/lab/archive")
+        self.assertEqual(self.notifications(), {})
+
+    def test_notifications_use_current_sla_policy(self):
+        host = digest(json.dumps(["lab"]))
+        for item in self.raw["advisories"]:
+            item["severity"] = "Critical"
+        self.assertEqual(self.send().status_code, 201)
+        state = self.notifications()[host]
+        self.assertEqual(len(state["critical"]), 1)
+        self.assertEqual(state["soon"], [])
+        with connect(self.path) as db:
+            db.execute("INSERT INTO patch_policy VALUES ('Critical',3)")
+        self.assertEqual(self.notifications()[host]["soon"], state["critical"])
+        self.clock += timedelta(days=3)
+        self.assertEqual(self.send(self.next()).status_code, 201)
+        overdue = self.notifications()[host]
+        self.assertEqual(overdue["overdue"], state["critical"])
+        self.assertEqual(overdue["soon"], [])
+        self.assertIn(b"Overdue advisories", self.client.get("/notifications", headers=self.admin).data)
+
     def test_site_icons_without_dashboard_credentials(self):
         page = self.client.get("/", headers=self.admin)
         self.assertIn(b'rel="icon" type="image/png" sizes="32x32" href="/favicon.png"', page.data)
