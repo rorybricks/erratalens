@@ -76,6 +76,7 @@
       </dl>
     </section>
   </div>
+  {% if g.is_admin or config.DEMO %}
   <details class="panel"><summary>Edit group and environment</summary>
 <form class="filters tags" method="post" action="{{ url_for('save_tags',host_id=h.id) }}">
   <input type="hidden" name="token" value="{{ token }}">
@@ -84,6 +85,7 @@
   <button>Save tags</button>
 </form>
   </details>
+  {% endif %}
 </div>
 <div class="tab-content advisory-tab">
 {% if h.zypp %}<p class="snapshot">Zypper lists needed security patches, including locked patches. Package names are unavailable in the patch list.</p>{% endif %}

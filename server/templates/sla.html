@@ -11,7 +11,7 @@
 <details class="panel management policy">
   <summary>Fleet policy {% for severity, n in policy.items() %} <span class="badge muted">{{ severity }} · {{ n }} days</span>{% endfor %}</summary>
   <p>Deadlines start at the first complete observation of each advisory on a host and OS version. The current policy and host tags apply to all days shown.</p>
-  {% if not demo %}
+  {% if g.is_admin %}
   <form method="post" class="host-actions" action="{{ url_for('patch_sla', days=days, **filters) }}">
     <input type="hidden" name="token" value="{{ token }}">
     {% for severity, n in policy.items() %}

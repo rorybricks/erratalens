@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "user_fields.html" import password_fields, role_field %}
+{% block title %}Users · ErrataLens{% endblock %}
+{% block content %}
+<h1>Users</h1>
+<p>Administrators manage the fleet, users and backups. Read-only users can view reports, export data and set browser notifications.</p>
+<details class="panel management account-create"{% if error %} open{% endif %}>
+<summary>Add user</summary>
+<form method="post" class="account-form">
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<input type="hidden" name="token" value="{{ user_token('create') }}">
+<label>Username<input name="username" value="{{ request.form.get('username','') }}" autocomplete="off" required maxlength="48"></label>
+<small>Start with a letter. Use letters, numbers, dots, underscores or hyphens. Names are saved in lowercase.</small>
+{{ role_field(roles, request.form.get('role','viewer')) }}
+{{ password_fields() }}
+<button>Create user</button>
+</form>
+</details>
+<section class="panel">
+<div class="panel-title"><h2>Dashboard accounts</h2></div>
+<div class="scroll"><table>
+<thead><tr><th>Username</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>
+<tbody><tr><td><b>admin</b></td><td>Administrator</td><td><span class="badge good">Enabled</span></td><td>Managed by server configuration</td></tr>
+{% for u in accounts %}
+<tr><td><b>{{ u.username }}</b></td><td>{{ roles[u.role] }}</td>
+<td><span class="badge {{ 'good' if u.enabled else 'muted' }}">{{ 'Enabled' if u.enabled else 'Disabled' }}</span></td>
+<td><div class="host-actions">
+{% if u.username == g.username %}<a href="{{ url_for('account') }}">My account</a>
+{% else %}
+{% for action,label in [('role','Change role'),('reset','Reset password'),('disable','Disable') if u.enabled else ('enable','Enable'),('delete','Delete')] %}
+<a href="{{ url_for('edit_user', name=u.username, action=action) }}">{{ label }}</a>
+{% endfor %}{% endif %}
+</div></td></tr>
+{% endfor %}
+</tbody></table></div></section>
+<section class="panel">
+<div class="panel-title"><h2>Account activity</h2><p>Last 50 account changes</p></div>
+<div class="scroll"><table><thead><tr><th>Time UTC</th><th>Changed by</th><th>Action</th><th>Account</th></tr></thead>
+<tbody>{% for event in events %}<tr><td>{{ event.created[:19]|replace('T',' ') }}</td><td>{{ event.actor }}</td><td>{{ event.action }}</td><td>{{ event.target }}</td></tr>
+{% else %}<tr><td colspan="4">No account changes yet.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+{% endblock %}

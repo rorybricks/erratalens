@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "user_fields.html" import password_fields %}
+{% block title %}My account · ErrataLens{% endblock %}
+{% block content %}
+<h1>My account</h1>
+<p>{{ g.username }} · {{ 'Administrator' if g.is_admin else 'Read-only' }}</p>
+{% if g.username == 'admin' %}
+<p class="panel management">The built-in administrator password is managed through <code>ERRATALENS_ADMIN_PASSWORD</code>. Update it on the server and restart the service to rotate it.</p>
+{% else %}
+<form method="post" class="card account-form">
+<h2>Change password</h2>
+<p>This signs you out on all devices.</p>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<input type="hidden" name="token" value="{{ user_token('password') }}">
+<label>Current password<input type="password" name="current" required autocomplete="current-password"></label>
+{{ password_fields() }}
+<button>Change password</button>
+</form>
+{% endif %}
+{% endblock %}

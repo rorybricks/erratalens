@@ -4,8 +4,9 @@ HTTPS required by the client. Never retry with plaintext HTTP. The server should
 
 ## POST /api/v1/enrollments
 
-Provisioning tools authenticate over HTTPS with HTTP Basic, username
-`admin` and the dashboard password. Keep this credential on the trusted
+Provisioning tools authenticate over HTTPS with HTTP Basic using the
+built-in `admin` or a named administrator and their password. A browser
+session alone cannot authorize enrollment. Keep this credential on the trusted
 controller. Send `Content-Type: application/json` with a body like this one.
 
 ```json
@@ -31,7 +32,7 @@ Transfer only `registration_token` to the intended agent in its private
 registration file. The server stores its digest and cannot display the
 token again. Keep request headers and response bodies out of logs. Expect
 400 for invalid input, 401 for missing or incorrect admin credentials,
-403 in demo mode and 415 for non-JSON bodies.
+403 for read-only accounts or demo mode and 415 for non-JSON bodies.
 
 ## POST /api/v1/register
 

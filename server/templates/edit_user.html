@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "user_fields.html" import password_fields, role_field %}
+{% set title = {'role':'Change role', 'reset':'Reset password', 'enable':'Enable account', 'disable':'Disable account', 'delete':'Delete account'}[action] %}
+{% block title %}{{ title }} · ErrataLens{% endblock %}
+{% block content %}
+<form method="post" class="card account-form">
+<h1>{{ title }}</h1><p><b>{{ username }}</b> · {{ roles[role] }}</p>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<input type="hidden" name="token" value="{{ token }}">
+{% if action == 'role' %}{{ role_field(roles, role) }}
+{% elif action == 'reset' %}{{ password_fields() }}
+{% elif action == 'delete' %}<p>This permanently removes the account. Its activity history will be kept.</p>
+{% elif action == 'enable' %}<p>This user will be able to sign in again with their existing password.</p>
+{% endif %}
+{% if action != 'enable' %}<p>This signs the user out on all devices.</p>{% endif %}
+<div class="host-actions"><a autofocus href="{{ url_for('users') }}">Cancel</a>
+<button{% if action in ('disable','delete') %} class="danger"{% endif %}>{{ title }}</button></div>
+</form>
+{% endblock %}

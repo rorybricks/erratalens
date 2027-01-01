@@ -6,10 +6,22 @@
 <script defer nonce="{{ script_nonce }}" src="{{ url_for('static', filename='notifications.js') }}"
         data-feed="{{ url_for('notification_state') }}" data-page="{{ url_for('notifications') }}"
         data-icon="{{ url_for('site_icon', filename='apple-touch-icon.png') }}"
-        data-mode="{{ 'demo' if config.DEMO else 'live' }}"></script></head>
+        data-mode="{{ 'demo' if config.DEMO else 'live' }}" data-user="{{ g.username|default('') }}"></script></head>
 <body><header><a class="brand" href="{{ url_for('dashboard') }}">
 <img src="{{ url_for('static', filename='logo.svg') }}" width="34" height="34" alt="">ErrataLens</a>
-<nav class="sections" aria-label="Main"><a href="{{ url_for('dashboard') }}"{% if request.endpoint == "dashboard" %} aria-current="page"{% endif %}>Fleet</a><a href="{{ url_for('advisory_explorer') }}"{% if request.endpoint == "advisory_explorer" %} aria-current="page"{% endif %}>Advisories</a><a href="{{ url_for('history') }}"{% if request.endpoint == 'history' %} aria-current="page"{% endif %}>History</a><a href="{{ url_for('patch_sla') }}"{% if request.endpoint == 'patch_sla' %} aria-current="page"{% endif %}>Patch SLAs</a><a href="{{ url_for('manage_hosts') }}"{% if request.endpoint == "manage_hosts" %} aria-current="page"{% endif %}>Manage hosts</a><a href="{{ url_for('notifications') }}"{% if request.endpoint == 'notifications' %} aria-current="page"{% endif %}>Notifications</a></nav>
-{% if demo %}<span class="version">Demo · Synthetic host reports only</span>{% endif %}</header>
+<nav class="sections" aria-label="Main">
+{% for endpoint, label in [('dashboard','Fleet'), ('advisory_explorer','Advisories'), ('history','History'), ('patch_sla','Patch SLAs'), ('manage_hosts','Manage hosts'), ('notifications','Notifications'), ('users','Users')] %}
+  {% if (endpoint != 'users' or g.is_admin) and (endpoint != 'manage_hosts' or g.is_admin or config.DEMO) %}
+  <a href="{{ url_for(endpoint) }}"{% if request.endpoint == endpoint %} aria-current="page"{% endif %}>{{ label }}</a>
+  {% endif %}
+{% endfor %}
+</nav>
+{% if config.DEMO %}<span class="version">Demo · Synthetic host reports only</span>
+{% else %}<div class="identity">
+<a href="{{ url_for('account') }}" title="My account">{{ g.username }}</a>
+{% if session.sid %}<form method="post" action="{{ url_for('logout') }}">
+<input type="hidden" name="token" value="{{ user_token('logout') }}">
+<button>Sign out</button></form>{% endif %}
+</div>{% endif %}</header>
 <main>{% block content %}{% endblock %}</main>
 <footer>{% block footer %}Compliance requires a fresh, complete check with no pending security advisories in checked repositories. It does not establish overall host security.{% endblock %}</footer></body></html>
