@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ h.label }} · ErrataLens{% endblock %}
+{% from "risk.html" import badge %}
 {% block content %}
 {% set inv = h.inventory %}
 {% macro field(label, value) %}
@@ -31,6 +32,22 @@
   {% endif %}
   <div><small>Reboot required</small><strong class="{{ 'urgent' if h.reboot == 'Required' else '' }}">{{ 'Yes' if h.reboot == 'Required' else h.reboot }}</strong><span>Latest reboot check</span></div>
 </div>
+<section id="risk" class="panel risk-panel">
+  <div class="row"><h2>Patch risk {{ badge(h.risk) }}</h2>
+  {% if h.risk.score is not none %}<span>{{ h.risk.score }} / 100</span>{% endif %}</div>
+  {% if h.risk.factors %}
+  <ul>{% for label, points in h.risk.factors.items() %}<li>{{ label }} <b>+{{ points }}</b></li>{% endfor %}</ul>
+  {% if h.risk.exploited %}<p>Known exploited CVEs · {{ h.risk.exploited|join(', ') }}</p>{% endif %}
+  {% if h.counts.Unknown %}<p>Unrated advisories · {{ h.counts.Unknown }}. Each has a Medium baseline until more information is available.</p>{% endif %}
+  <details><summary>How the score works</summary>
+    <p>Start with the highest vendor weight (Critical 60, Important 40, Moderate or unrated 20, Low 5) or six times the highest CVSS rounded to a whole number, whichever is higher.</p>
+    <p>Add 2 per additional advisory (up to 10), 10 for overdue or 5 for due within 72 hours, 20 for any known exploitation and 10 for an internet-facing host. Scores stop at 100.</p>
+    <p>Low 1–19 · Medium 20–39 · High 40–69 · Critical 70–100</p>
+  </details>
+  <small>{{ 'Only entries in the local risk file contribute CVSS, exploitation and exposure points.' if config.RISK_FILE else 'No local risk file. CVSS, known exploitation and network exposure are unassessed.' }}</small>
+  {% elif h.risk.score is none %}<small>A fresh, complete check is required to score this host.</small>
+  {% else %}<small>No pending advisories in the repositories checked.</small>{% endif %}
+</section>
 <div class="host-tabs">
 {% for tab in ['Overview','Advisories','Packages','Repositories','History'] %}
 <input class="tab-control" type="radio" name="view" autocomplete="off" id="view-{{ tab }}" {% if loop.first %}checked{% endif %}>

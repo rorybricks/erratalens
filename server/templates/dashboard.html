@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "risk.html" import badge %}
 {% block content %}
 <div class="row heading">
   <div><h1>Fleet overview</h1><p>Security advisories and patch compliance · {{ generated }} UTC</p></div>
@@ -73,7 +74,7 @@
   <small>Advisories per host from the last complete check</small></div>
   <form class="filters fleet-filters" action="#hosts">
     <input type="search" name="q" value="{{ filters.q }}" placeholder="Host, CVE or advisory" aria-label="Host, CVE or advisory">
-    {% for key, label in [('severity','Severity'), ('team','Group'), ('environment','Environment'), ('compliance','Compliance'), ('reboot','Reboot'), ('method','Method'), ('os','Operating system'), ('deadline','Next deadline')] %}
+    {% for key, label in [('band','Risk band'), ('severity','Severity'), ('team','Group'), ('environment','Environment'), ('compliance','Compliance'), ('reboot','Reboot'), ('method','Method'), ('os','Operating system'), ('deadline','Next deadline')] %}
     <select name="{{ key }}" aria-label="{{ label }}">
       <option value="">{{ label }}</option>
       {% for v in options[key] %}<option {% if filters[key]==v %}selected{% endif %} value="{{ v }}">{{ v }}</option>{% endfor %}
@@ -87,12 +88,13 @@
   </form>
   {% if hosts %}
   <div class="scroll"><table class="fleet">
-    <thead><tr><th>Hostname</th><th>Group / environment</th><th>Reporting</th><th>Compliance</th><th>Advisories</th><th>Collection method</th><th>Reboot</th><th>Last complete · UTC</th></tr></thead>
+    <thead><tr><th>Hostname</th><th>Group / environment</th><th>Patch risk</th><th>Reporting</th><th>Compliance</th><th>Advisories</th><th>Method</th><th>Reboot</th><th>Last complete · UTC</th></tr></thead>
     <tbody>
     {% for h in hosts %}
       <tr>
         <td data-label="Host"><a class="host" href="{{ url_for('host_detail',host_id=h.id) }}">{{ h.label }}</a><small>{{ h.os }} · {{ h.arch }}</small></td>
         <td data-label="Group / env.">{{ h.team or '—' }}<small>{{ h.environment or '—' }}</small></td>
+        <td data-label="Patch risk"><a class="risk-link" href="{{ url_for('host_detail',host_id=h.id,_anchor='risk') }}" aria-label="Patch risk for {{ h.label }} · {{ h.band }}{% if h.risk.score is not none %} · {{ h.risk.score }} of 100{% endif %}">{{ badge(h.risk) }}</a></td>
         <td data-label="Reporting">{{ {'complete':'Complete','partial':'Coverage incomplete','failed':'Check failed','never':'No report'}[h.status] }}{% if h.stale %}<small class="stale">Stale / missing</small>{% endif %}</td>
         <td data-label="Compliance"><span class="badge {{ {'Compliant':'good','Pending':'warn','Unknown':'muted'}[h.compliance] }}">{{ h.compliance }}</span>
           {% if h.due %}<small class="{{ 'stale' if h.deadline != 'On track' else '' }}">{{ h.deadline }} · <time datetime="{{ h.due.isoformat() }}" title="{{ h.due.strftime('%Y-%m-%d %H:%M UTC') }}">{{ h.due.strftime('%Y-%m-%d') }}</time></small>

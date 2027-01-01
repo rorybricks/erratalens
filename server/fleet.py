@@ -4,6 +4,7 @@ import csv
 import io
 import textwrap
 
+from risk import BANDS
 from flask import abort, Response
 from reportlab.pdfgen.canvas import Canvas
 
@@ -16,11 +17,13 @@ def fleet_view(hosts, args, severities):
         "reboot": ("Required", "No", "Unknown"),
         "severity": severities,
         "os": sorted({h["os"] for h in hosts}),
+        "band": (*BANDS, "Unknown"),
         "deadline": ("Overdue", "Due soon", "On track", "Unrated", "Clear", "Unknown"),
         "method": ("Agent", "Ansible", "Unknown"),
     }
     filters = {k: args[k].strip() for k in (*options, "q") if args.get(k, "").strip()}
     sorts = {
+        "risk": ("Highest risk", lambda h: -h["risk"]["score"] if h["risk"]["score"] is not None else 1),
         "severity": ("Highest severity", lambda h: tuple(-h["counts"][s] for s in severities)),
         "total": ("Most advisories", lambda h: -sum(h["counts"].values())),
         "due": ("Earliest deadline", lambda h: (h["due"] is None, h["due"])),
@@ -35,7 +38,7 @@ def fleet_view(hosts, args, severities):
     compliant = sum(h["compliance"] == "Compliant" for h in scope)
     selected = []
     for h in scope:
-        if any(h[k] != filters.get(k, h[k]) for k in ("reboot", "compliance", "method", "os", "deadline")):
+        if any(h[k] != filters.get(k, h[k]) for k in ("reboot", "compliance", "method", "os", "deadline", "band")):
             continue
         host_match = any(query in h[k].casefold() for k in ("label", "id"))
         matches = [a for a in h["findings"]
@@ -65,15 +68,18 @@ def csv_report(view):
     writer = csv.writer(out)
     writer.writerow(["Generated UTC", "Source", "Host ID", "Host", "Group", "Environment",
                      "OS", "Collection method", "Latest status", "Freshness", "Compliance", "Reboot", "Last complete UTC",
-                     "Advisory", "Severity", "CVEs", "Packages", "Host deadline status", "Next host deadline UTC"])
+                     "Advisory", "Severity", "CVEs", "Packages", "Host deadline status", "Next host deadline UTC",
+                     "Host risk score", "Host risk band"])
     for h in view["hosts"]:
+        risk = h["risk"]
         for a in h["matches"] or [{}]:
             row = [view["generated"], "Demo" if view["demo"] else "Fleet", h["id"], h["label"],
                    h["team"], h["environment"], h["os"], h["method"], h["status"],
                    "Stale / missing" if h["stale"] else "Recent", h["compliance"], h["reboot"],
                    h["good_at"] or "Never", a.get("id", ""), a.get("severity", ""),
                    ", ".join(a.get("cves", [])), ", ".join(a.get("packages", [])),
-                   h["deadline"], h["due"].isoformat() if h["due"] else ""]
+                   h["deadline"], h["due"].isoformat() if h["due"] else "",
+                   str(risk["score"]) if risk["score"] is not None else "", risk["band"]]
             writer.writerow(map(safe_cell, row))
     return out.getvalue()
 
@@ -116,6 +122,8 @@ def pdf_report(view):
             y = page()
         line(f'{h["label"]} ({h["id"]})  /  {h["team"] or "-"}  /  {h["environment"] or "-"}', True)
         line(f'{h["os"]}  |  {h["method"]}  |  {h["status"]} {"(stale or missing)" if h["stale"] else ""}  |  Compliance: {h["compliance"]}  |  Reboot: {h["reboot"]}')
+        risk = h["risk"]
+        line("Patch risk: " + (f'{risk["score"]}/100 · {risk["band"]}' if risk["score"] is not None else "Unknown"))
         due = h["due"].strftime(" · %Y-%m-%d %H:%M UTC") if h["due"] else ""
         line(f'Last complete UTC: {h["good_at"] or "Never"}  |  Host deadline: {h["deadline"]}{due}')
         for a in h["matches"]:
