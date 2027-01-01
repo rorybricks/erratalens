@@ -37,14 +37,16 @@
   {% if h.risk.score is not none %}<span>{{ h.risk.score }} / 100</span>{% endif %}</div>
   {% if h.risk.factors %}
   <ul>{% for label, points in h.risk.factors.items() %}<li>{{ label }} <b>+{{ points }}</b></li>{% endfor %}</ul>
+  {% if h.risk.cvss is not none %}<p>Highest CVSS · {{ h.risk.cvss }} · {{ h.risk.cvss_cve }}</p>{% endif %}
+  {% if h.risk.epss is not none %}<p>Highest EPSS · {{ '%.2f'|format(100*h.risk.epss) }}% probability of exploitation in the next 30 days · {{ h.risk.epss_cve }}</p>{% endif %}
   {% if h.risk.exploited %}<p>Known exploited CVEs · {{ h.risk.exploited|join(', ') }}</p>{% endif %}
   {% if h.counts.Unknown %}<p>Unrated advisories · {{ h.counts.Unknown }}. Each has a Medium baseline until more information is available.</p>{% endif %}
   <details><summary>How the score works</summary>
     <p>Start with the highest vendor weight (Critical 60, Important 40, Moderate or unrated 20, Low 5) or six times the highest CVSS rounded to a whole number, whichever is higher.</p>
-    <p>Add 2 per additional advisory (up to 10), 10 for overdue or 5 for due within 72 hours, 20 for any known exploitation and 10 for an internet-facing host. Scores stop at 100.</p>
+    <p>Add 2 per additional advisory (up to 10), 10 for overdue or 5 for due within 72 hours, 10 for an internet-facing host and 20 for known exploitation. Without known exploitation, add up to 10 for the highest EPSS probability multiplied by 10 and rounded. Scores stop at 100.</p>
     <p>Low 1–19 · Medium 20–39 · High 40–69 · Critical 70–100</p>
   </details>
-  <small>{{ 'Only entries in the local risk file contribute CVSS, exploitation and exposure points.' if config.RISK_FILE else 'No local risk file. CVSS, known exploitation and network exposure are unassessed.' }}</small>
+  <small>Missing intelligence adds no points. Cached data may be out of date.{% if g.is_admin %} <a href="{{ url_for('feed_admin') }}">Check feed health</a>{% endif %}</small>
   {% elif h.risk.score is none %}<small>A fresh, complete check is required to score this host.</small>
   {% else %}<small>No pending advisories in the repositories checked.</small>{% endif %}
 </section>
@@ -94,11 +96,20 @@
     </section>
   </div>
   {% if g.is_admin or config.DEMO %}
-  <details class="panel"><summary>Edit group and environment</summary>
+  <details class="panel"><summary>Edit group, environment and exposure</summary>
 <form class="filters tags" method="post" action="{{ url_for('save_tags',host_id=h.id) }}">
   <input type="hidden" name="token" value="{{ token }}">
   <label>Group <input name="team" value="{{ h.team }}" maxlength="48"></label>
   <label>Environment <input name="environment" value="{{ h.environment }}" maxlength="48"></label>
+  {% if g.is_admin %}
+  <label>Internet-facing
+    <select name="exposure">
+      <option value="inherit">Use risk file</option>
+      <option value="1" {% if h.exposure == 1 %}selected{% endif %}>Yes</option>
+      <option value="0" {% if h.exposure == 0 %}selected{% endif %}>No</option>
+    </select>
+  </label>
+  {% endif %}
   <button>Save tags</button>
 </form>
   </details>

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Intelligence · ErrataLens{% endblock %}
+{% block content %}
+<div class="row heading">
+  <div><h1>Vulnerability intelligence</h1><p>{{ target_count }} distinct {{ 'CVE' if target_count == 1 else 'CVEs' }} in the latest complete reports from active hosts</p></div>
+  {% if config.FEEDS %}
+  <form method="post"><input type="hidden" name="token" value="{{ token }}">
+    <button {% if running or not target_count %}disabled{% endif %}>Refresh feeds</button>
+  </form>
+  {% endif %}
+</div>
+{% if not config.FEEDS %}<p class="alert">Downloads disabled by ERRATALENS_FEEDS. Cached scores are still available.</p>
+{% elif running or request.args.get('requested') %}<p role="status">Refresh {{ 'in progress' if running else 'requested' }}. <a href="{{ url_for('feed_admin') }}">Check status</a></p>
+{% elif not target_count %}<p>No eligible CVEs yet. Downloads start when reports contain CVEs from supported years.</p>{% endif %}
+<section class="panel">
+  <div class="panel-title"><h2>Feed health</h2></div>
+  <div class="scroll"><table>
+    <thead><tr><th>Source</th><th>Status</th><th>Last success · UTC</th><th>Cached matches</th></tr></thead>
+    <tbody>{% for feed in feeds %}
+      <tr><td>{{ feed.name }}</td><td>
+      {% if feed.error %}<span class="badge danger">Failed</span> {{ feed.error }}
+      {% elif feed.stale %}<span class="badge warn">Stale</span>
+      {% elif feed.last == 'Never' %}<span class="badge muted">Waiting</span>
+      {% else %}<span class="badge good">Current</span>{% endif %}
+      </td><td>{{ feed.last }}</td><td>{{ feed.count }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</section>
+<p>Daily downloads use public bulk files. Only matching CVEs are cached. If a download fails, its previous data remains in use. Reload a host to see updated scores.</p>
+<p>CVSS measures severity. CISA KEV identifies known exploitation. FIRST EPSS estimates the probability of exploitation within 30 days.</p>
+{% endblock %}

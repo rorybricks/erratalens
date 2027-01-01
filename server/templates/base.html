@@ -10,8 +10,8 @@
 <body><header><a class="brand" href="{{ url_for('dashboard') }}">
 <img src="{{ url_for('static', filename='logo.svg') }}" width="34" height="34" alt="">ErrataLens</a>
 <nav class="sections" aria-label="Main">
-{% for endpoint, label in [('dashboard','Fleet'), ('advisory_explorer','Advisories'), ('history','History'), ('patch_sla','Patch SLAs'), ('manage_hosts','Manage hosts'), ('notifications','Notifications'), ('users','Users')] %}
-  {% if (endpoint != 'users' or g.is_admin) and (endpoint != 'manage_hosts' or g.is_admin or config.DEMO) %}
+{% for endpoint, label in [('dashboard','Fleet'), ('advisory_explorer','Advisories'), ('history','History'), ('patch_sla','Patch SLAs'), ('manage_hosts','Manage hosts'), ('notifications','Notifications'), ('feed_admin','Intelligence'), ('users','Users')] %}
+  {% if (endpoint not in ('users', 'feed_admin') or g.is_admin) and (endpoint != 'manage_hosts' or g.is_admin or config.DEMO) %}
   <a href="{{ url_for(endpoint) }}"{% if request.endpoint == endpoint %} aria-current="page"{% endif %}>{{ label }}</a>
   {% endif %}
 {% endfor %}

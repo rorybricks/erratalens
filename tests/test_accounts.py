@@ -56,9 +56,9 @@ class AccountTests(unittest.TestCase):
         for path in ("/", "/history.csv", "/advisories", "/notifications.json", "/sla"):
             self.assertEqual(self.client.get(path).status_code, 200, path)
         self.assertNotIn("Manage hosts", self.client.get("/").text)
-        for path in ("/users", "/users/alex/reset", "/backup", "/hosts"):
+        for path in ("/intelligence", "/users", "/users/alex/reset", "/backup", "/hosts"):
             self.assertEqual(self.client.get(path).status_code, 403, path)
-        for path in ("/hosts", "/hosts/id/tags", "/users", "/sla", "/backup/export", "/backup/import"):
+        for path in ("/intelligence", "/hosts", "/hosts/id/tags", "/users", "/sla", "/backup/export", "/backup/import"):
             self.assertEqual(self.client.post(path).status_code, 403, path)
         api = "/api/v1/enrollments"
         self.assertEqual(self.admin.post(api).status_code, 401)

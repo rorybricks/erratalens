@@ -40,6 +40,7 @@ class AppTests(unittest.TestCase):
         self.management_post("/hosts/lab/archive")
         with connect(self.path) as db:
             db.execute("INSERT INTO host_tags VALUES ('lab','Ops','Production')")
+            db.execute("INSERT INTO exposure VALUES ('lab',1)")
             db.execute("INSERT INTO patch_policy VALUES ('Critical',2)")
         token = self.backup_token(self.client, "export")
         with self.client.post("/backup/export", headers=self.admin, data=dict(token=token)) as download:
@@ -589,6 +590,25 @@ class AppTests(unittest.TestCase):
         self.send(self.next(status="failed"))
         self.assertEqual(self.state()["compliance"], "Unknown")
         self.assertEqual(self.state()["reboot"], "Unknown")
+
+    def test_exposure_and_live_feed_scores(self):
+        import intelligence
+        cve = "CVE-2023-12345"
+        self.send(self.next(advisories=[dict(id="UPDATE", severity="Important", cves=[cve])]))
+        with connect(self.path) as db:
+            self.assertEqual(intelligence.targets(db), {cve})
+            db.execute("INSERT INTO intelligence VALUES ('FIRST EPSS',?,0.8)", (cve,))
+        page = self.client.get("/hosts/lab", headers=self.admin).text
+        self.assertIn("48 / 100", page)
+        self.assertIn("80.00%", page)
+        token = re.search(r'name="token" value="([^"]+)"', page)[1]
+        for exposure, score in (("1", 58), ("0", 48), ("inherit", 48)):
+            result = self.client.post("/hosts/lab/tags", headers=self.admin, data=dict(token=token, exposure=exposure))
+            self.assertEqual(result.status_code, 303)
+            self.assertIn(f"{score} / 100", self.client.get("/hosts/lab", headers=self.admin).text)
+        self.management_post("/hosts/lab/archive")
+        with connect(self.path) as db:
+            self.assertFalse(intelligence.targets(db))
 
     def test_host_risk_freshness_and_exports(self):
         def risk_row(client):
