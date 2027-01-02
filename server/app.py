@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import accounts
+import advisor
 import advisories
 import alerts
 import backup
@@ -169,7 +170,7 @@ def initialize(path):
     Path(path).parent.mkdir(parents=True,exist_ok=True)
     with connect(path) as db:
         db.execute("PRAGMA journal_mode=WAL")
-        db.executescript(SCHEMA + accounts.SCHEMA + intelligence.SCHEMA + rpm_vendor.SCHEMA)
+        db.executescript(SCHEMA + advisor.SCHEMA + accounts.SCHEMA + intelligence.SCHEMA + rpm_vendor.SCHEMA)
         advisories.initialize_history(db)
 
 def latest(db, host_id, complete=False, limit=1):
@@ -246,6 +247,7 @@ def create_app(config=None):
     app.config.from_mapping(DATABASE=os.environ.get("ERRATALENS_DB","data/erratalens.sqlite3"),
         ADMIN_PASSWORD=os.environ.get("ERRATALENS_ADMIN_PASSWORD",""),DEMO=os.environ.get("ERRATALENS_DEMO")=="1",
         FEEDS=os.environ.get("ERRATALENS_FEEDS", "1") != "0",
+        ADVISOR_RULES=os.environ.get("ERRATALENS_ADVISOR_RULES"),
         RPM_SOURCES=os.environ.get("ERRATALENS_RPM_SOURCES"),
         RISK_FILE=os.environ.get("ERRATALENS_RISK_FILE"),
         STALE_HOURS=24,MAX_CONTENT_LENGTH=2*1024*1024,NOW=now)
@@ -253,6 +255,7 @@ def create_app(config=None):
     if not app.config["DEMO"] and len(app.config["ADMIN_PASSWORD"])<16:
         raise RuntimeError("Set ERRATALENS_ADMIN_PASSWORD (16+ characters), or use local demo mode")
     app.config["RPM_CHANNELS"] = rpm_vendor.load_config(app.config["RPM_SOURCES"])
+    rules = advisor.load_rules(app.config["ADVISOR_RULES"])
     local_context = risk.load_context(app.config["RISK_FILE"], CVE, ID)
     initialize(app.config["DATABASE"])
     def db():
@@ -512,6 +515,51 @@ def create_app(config=None):
         if app.config["DEMO"] or not hmac.compare_digest(
                 request.form.get("token", "").encode(), expected.encode()):
             abort(403)
+
+    def health_view(host_id=None):
+        return advisor.evaluate(db(), rules, app.config["NOW"](), app.config["STALE_HOURS"], host_id)
+
+    def review_key(finding):
+        return [finding["host"]["id"], finding["rule"]["revision"], finding["first"], finding["status"]]
+
+    @app.get("/advisor")
+    def health_advisor():
+        view = health_view()
+        host_id = request.args.get("host")
+        severity = request.args.get("severity")
+        status = request.args.get("status")
+        view["visible"] = [f for f in view["findings"]
+                           if (not host_id or f["host"]["id"] == host_id)
+                           and (not severity or f["rule"]["severity"] == severity)
+                           and (not status or f["status"] == status)]
+        for finding in view["visible"]:
+            finding["token"] = management_token("advisor", review_key(finding))
+        return render_template("advisor.html", **view)
+
+    @app.post("/advisor/<host_id>/<rule_id>")
+    def review_finding(host_id, rule_id):
+        action = request.form.get("action")
+        reason = request.form.get("reason", "").strip()
+        days = request.form.get("days", type=int)
+        with db() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            finding = next((f for f in health_view(host_id)["findings"] if f["rule"]["id"] == rule_id), None)
+            if not finding:
+                abort(409)
+            check_management("advisor", review_key(finding))
+            if action == "reopen":
+                conn.execute("DELETE FROM advisor_reviews WHERE host_id=? AND rule_id=?", (host_id, rule_id))
+            else:
+                if action not in ("ack", "exception") or not reason.isprintable() or not 1 <= len(reason) <= 300:
+                    abort(400)
+                expires = None
+                if action == "exception":
+                    if not days or not 1 <= days <= 365:
+                        abort(400)
+                    expires = stamp(app.config["NOW"]() + timedelta(days=days))
+                conn.execute("INSERT OR REPLACE INTO advisor_reviews VALUES(?,?,?,?,?,?,?)",
+                             (host_id, rule_id, rules[rule_id]["revision"], finding["first"], g.username, reason, expires))
+        return redirect(url_for("health_advisor", host=host_id), code=303)
 
     @app.route("/intelligence", methods=["GET", "POST"])
     def feed_admin():
@@ -785,6 +833,12 @@ def create_app(config=None):
                 virtualization="kvm", uptime_seconds=3636000, selinux="Enforcing", package_count=1246,
                 latest_kernel="6.12.0-60.el10.x86_64" if raw["reboot_required"] else raw["running_kernel"],
                 last_upgrade=int((t-timedelta(days=12)).timestamp()), collector_version="0.1.0")
+            raw["inventory"].update(root_inode_percent=24, time_synced=True, failed_services=0,
+                                    firewalld_active=True, crypto_policy="DEFAULT", ssh_root_login=False,
+                                    ssh_password_auth=hid=="demo-db", certificate_expiry=int(t.timestamp())+8640000)
+            if hid == "demo-db":
+                raw["inventory"]["root_disk"]["used"] = 94*2**30
+                raw["inventory"]["failed_services"] = 2
             if pending:
                 for index, severity in enumerate(SEVERITIES[:4]):
                     if index < {"demo-web":4, "demo-db":3, "demo-worker":2}[hid]:

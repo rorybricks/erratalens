@@ -22,11 +22,13 @@ V2_TABLES = {
     "users": "username,password_hash,role,enabled",
     "user_events": "created,actor,action,target",
 }
-TABLES = {**V2_TABLES, "exposure": "host_id,exposed"}
+V3_TABLES = {**V2_TABLES, "exposure": "host_id,exposed"}
+TABLES = {**V3_TABLES, "advisor_reviews": "host_id,rule_id,revision,first_seen,actor,reason,expires"}
 V1_HEADER = b'{"erratalens_backup":1}\n'
 V2_HEADER = b'{"erratalens_backup":2}\n'
-HEADER = b'{"erratalens_backup":3}\n'
-VERSIONS = {V1_HEADER: V1_TABLES, V2_HEADER: V2_TABLES, HEADER: TABLES}
+V3_HEADER = b'{"erratalens_backup":3}\n'
+HEADER = b'{"erratalens_backup":4}\n'
+VERSIONS = {V1_HEADER: V1_TABLES, V2_HEADER: V2_TABLES, V3_HEADER: V3_TABLES, HEADER: TABLES}
 MAX_LINE = 32 * 1024 * 1024
 WEB_LIMIT = 512 * 1024 * 1024
 INVALID = (ValueError, RecursionError, OverflowError, sqlite3.IntegrityError)
@@ -55,7 +57,7 @@ def export_data(db, output):
         db.execute("BEGIN")
         # Standalone exports can run inside older containers.
         names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        header = V1_HEADER if "users" not in names else V2_HEADER if "exposure" not in names else HEADER
+        header = next(h for h in reversed(VERSIONS) if names.issuperset(VERSIONS[h]))
         write(header)
         tables = VERSIONS[header]
         for table, columns in tables.items():
@@ -68,6 +70,8 @@ def export_data(db, output):
 
 def validate_row(table, row):
     for key, value in row.items():
+        if value is None and table == "advisor_reviews" and key == "expires":
+            continue
         if value is None and key in ("token_hash", "restored") and table != "enrollments":
             continue
         if key in ("enabled", "exposed"):
@@ -78,10 +82,10 @@ def validate_row(table, row):
                 raise ValueError
         elif not isinstance(value, str):
             raise ValueError
-        elif key in ("created", "registered", "archived", "restored", "expires", "observed", "received"):
+        elif key in ("first_seen", "created", "registered", "archived", "restored", "expires", "observed", "received"):
             if datetime.fromisoformat(value).tzinfo is None:
                 raise ValueError
-        elif key in ("fingerprint", "token_hash", "digest") and not HASH.fullmatch(value):
+        elif key in ("revision", "fingerprint", "token_hash", "digest") and not HASH.fullmatch(value):
             raise ValueError
     if table == "users":
         if (row["username"] == "admin" or not re.fullmatch(r"[a-z][a-z0-9._-]{0,47}", row["username"])

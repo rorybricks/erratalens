@@ -148,3 +148,13 @@ SLES and openSUSE Leap enroll with Zypper update repository aliases.
 Security findings use vendor patch IDs and referenced CVEs. The Zypper
 patch list provides no package mapping, so `packages` is empty. Severity
 defaults to `Unknown` when the vendor supplies no recognized severity.
+
+## Optional health facts
+
+Schema version 1 accepts these additional keys inside `inventory`.
+Omit unavailable values. Use JSON booleans for `firewalld_active`,
+`time_synced`, `ssh_root_login` (includes key-only access) and
+`ssh_password_auth`. Send `root_inode_percent` (0–100), `failed_services`
+(0–1000000) and `certificate_expiry` (Unix seconds, 0–17179869184)
+as integers. `crypto_policy` is the base policy name (1–128 printable
+characters). See [Health Advisor](../server/README.md#health-advisor).

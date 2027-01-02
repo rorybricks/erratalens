@@ -15,6 +15,8 @@
     collect_inventory: "{{ erratalens_collect_inventory }}"
     include_network: "{{ erratalens_include_network }}"
     include_rpms: "{{ erratalens_include_rpms }}"
+    include_health: "{{ erratalens_include_health }}"
+    health_certificate: "{{ erratalens_health_certificate }}"
     vendor_advisories: "{{ erratalens_vendor_advisories }}"
     repos: "{{ erratalens_repos }}"
   register: erratalens_scan

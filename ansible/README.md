@@ -6,7 +6,7 @@ collection from the CI artifact or build from the repository root.
 
 ```bash
 bash ansible/check.sh
-ansible-galaxy collection install dist/rorybricks-erratalens-0.9.0.tar.gz
+ansible-galaxy collection install dist/rorybricks-erratalens-0.10.0.tar.gz
 cp ansible/inventory.example.yml inventory.yml
 ansible-vault create credentials.yml
 ```
@@ -66,7 +66,7 @@ Both client and collector roles default to `erratalens_vendor_advisories: true`.
 When APT updates are pending, managed nodes fetch [public vendor metadata](../client/README.md#apt-vendor-advisories)
 from `salsa.debian.org` or `security-metadata.canonical.com`. Set the variable
 to `false` to skip downloads and report source packages only. Upgrade the
-server first, then use collection 0.9.0. For existing installed agents set
+server first, then use collection 0.10.0. For existing installed agents set
 `erratalens_package_state: latest` to update the client.
 
 ## Agentless collection
@@ -113,15 +113,25 @@ RPM 0.1.0-6. The client and collector roles share these inventory variables:
 erratalens_collect_inventory: true
 erratalens_include_network: false
 erratalens_include_rpms: false
+erratalens_include_health: false
+erratalens_health_certificate: ''
 ```
 
 Set the second variable to true only for hosts where collecting hostnames
 and IP addresses is permitted. Setting the first variable to false omits
 all additional host inventory. See [the report fields](https://github.com/rorybricks/erratalens/blob/main/docs/api.md#optional-host-inventory).
 
+## Health Advisor
+
+Upgrade the server first, then use collection 0.10.0. Set
+`erratalens_include_health: true` with inventory enabled for either role.
+For installed agents upgrade to RPM 0.1.0-12 or later. Optionally set
+`erratalens_health_certificate` to an absolute PEM file path on the
+managed host. See the [collector limits](../client/README.md#health-advisor).
+
 ## Server-side RPM assessment
 
-Upgrade the server and install collection 0.9.0. Set
+Upgrade the server and install collection 0.10.0. Set
 `erratalens_include_rpms: true` and `erratalens_collect_inventory: true` for
 the relevant hosts. The collector role sends installed RPM versions via
 the controller even when the repository check fails. For installed agents,

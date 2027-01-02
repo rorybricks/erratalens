@@ -1,0 +1,113 @@
+# SPDX-License-Identifier: Apache-2.0
+- id: root-space
+  title: Root filesystem nearly full
+  severity: Critical
+  fact: root_used_percent
+  op: gte
+  value: 90
+  impact: Writes, logging and package upgrades can fail when space runs out.
+  remediation: Check df -h / and review large directories. Rotate logs or extend the filesystem.
+- id: root-inodes
+  title: Root filesystem running out of inodes
+  severity: Critical
+  fact: root_inode_percent
+  op: gte
+  value: 90
+  impact: New files can fail even with free disk space.
+  remediation: Check df -i / and identify directories with many small files before cleanup.
+- id: selinux
+  title: SELinux is disabled
+  severity: High
+  fact: selinux
+  op: eq
+  value: Disabled
+  impact: SELinux policy cannot restrict access to protected resources.
+  remediation: Verify the intended security policy. Plan relabeling and test permissive mode before enforcing it.
+- id: firewalld
+  title: Installed firewalld service is inactive
+  severity: High
+  fact: firewalld_active
+  op: eq
+  value: false
+  impact: Hosts relying on firewalld may expose unintended services.
+  remediation: Verify alternative packet filtering and management access before enabling firewalld.
+- id: ssh-root
+  title: SSH permits root login
+  severity: High
+  fact: ssh_root_login
+  op: eq
+  value: true
+  impact: Direct root access bypasses individual administrator accounts.
+  remediation: Verify a separate sudo account and emergency access before restricting PermitRootLogin. Validate with sshd -t.
+- id: ssh-password
+  title: SSH password authentication enabled
+  severity: Medium
+  fact: ssh_password_auth
+  op: eq
+  value: true
+  impact: Password authentication exposes an additional route for account abuse.
+  remediation: Confirm key authentication and recovery access before disabling PasswordAuthentication.
+- id: time-sync
+  title: System clock is unsynchronized
+  severity: Medium
+  fact: time_synced
+  op: eq
+  value: false
+  impact: Clock drift can invalidate certificates, log ordering and authentication.
+  remediation: Check timedatectl status and verify the configured time sources are reachable.
+- id: lifecycle
+  title: OS maintenance window ended
+  severity: Critical
+  fact: support_days
+  op: lt
+  value: 0
+  impact: The tracked maintenance period no longer covers this release.
+  remediation: Verify extended support entitlements or plan migration to a maintained release.
+- id: kernel
+  title: Running kernel differs from latest installed
+  severity: High
+  fact: kernel_mismatch
+  op: eq
+  value: true
+  impact: Installed kernel fixes may not be active.
+  remediation: Verify the intended boot entry and live patch status. Schedule a controlled reboot if necessary.
+- id: failed-services
+  title: Failed systemd services
+  severity: High
+  fact: failed_services
+  op: gt
+  value: 0
+  impact: Failed units can interrupt applications or scheduled maintenance.
+  remediation: Review systemctl --failed --type=service and check the journal for each failed unit.
+- id: repositories
+  title: Incomplete repository coverage
+  severity: High
+  fact: repository_complete
+  op: eq
+  value: false
+  impact: Unchecked repositories can hide outstanding security updates.
+  remediation: Verify configured repository IDs, connectivity and security metadata, then repeat collection.
+- id: crypto
+  title: Legacy system crypto policy
+  severity: High
+  fact: crypto_policy
+  op: eq
+  value: LEGACY
+  impact: Legacy compatibility settings may allow obsolete algorithms.
+  remediation: Check update-crypto-policies --show and test application compatibility with the default policy.
+- id: reboot
+  title: Reboot required
+  severity: Medium
+  fact: reboot_required
+  op: eq
+  value: true
+  impact: Some updates may not take effect until the host restarts.
+  remediation: Review the reboot indication and schedule a restart within the maintenance window.
+- id: certificate
+  title: TLS certificate has expired
+  severity: Critical
+  fact: certificate_days
+  op: lt
+  value: 0
+  impact: Clients may reject TLS connections to services using this certificate.
+  remediation: Verify the deployed certificate, renew it and reload the affected service.

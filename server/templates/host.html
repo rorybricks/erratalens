@@ -6,7 +6,7 @@
 {% macro field(label, value) %}
 <div><dt>{{ label }}</dt><dd>{{ value if value is defined and value != '' else 'Unknown' }}</dd></div>
 {% endmacro %}
-<a class="back" href="{{ url_for('dashboard') }}">← Fleet overview</a>
+<a class="back" href="{{ url_for('dashboard') }}">← Fleet overview</a> · <a href="{{ url_for('health_advisor', host=h.id) }}">Health recommendations</a>
 <div class="row host-title">
   <div>
     <h1>{{ h.label }}</h1>

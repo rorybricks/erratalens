@@ -648,6 +648,55 @@ def virtualization():
         return value
 
 
+def health_facts(certificate=""):
+    """Read only summary values. Never transmit service lists or configuration files."""
+    data = {}
+
+    def output(*args):
+        try:
+            return subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                  encoding="utf-8", timeout=5, check=True,
+                                  env=dict(os.environ, LC_ALL="C")).stdout.strip()
+        except (OSError, UnicodeError, subprocess.SubprocessError):
+            return None
+
+    try:
+        disk = os.statvfs("/")
+        if 0 <= disk.f_ffree <= disk.f_files and disk.f_files:
+            data["root_inode_percent"] = 100 * (disk.f_files - disk.f_ffree) // disk.f_files
+    except OSError:
+        pass
+    units = output("systemctl", "list-units", "--type=service", "--state=failed", "--no-legend", "--plain", "--no-pager")
+    if units is not None:
+        data["failed_services"] = len(units.splitlines())
+    state = output("systemctl", "show", "firewalld.service", "-p", "LoadState", "-p", "ActiveState")
+    values = dict(line.split("=", 1) for line in (state or "").splitlines() if "=" in line)
+    if values.get("LoadState") == "loaded" and values.get("ActiveState") in ("active", "inactive", "failed"):
+        data["firewalld_active"] = values["ActiveState"] == "active"
+    sync = output("timedatectl", "show", "-p", "NTPSynchronized", "--value")
+    if sync in ("yes", "no"):
+        data["time_synced"] = sync == "yes"
+    policy = output("update-crypto-policies", "--show")
+    if policy and re.fullmatch(r"[a-zA-Z0-9_:.-]{1,128}", policy):
+        data["crypto_policy"] = policy.split(":")[0]
+    for line in (output("sshd", "-T") or "").splitlines():
+        key, _, value = line.partition(" ")
+        if key == "permitrootlogin" and value in ("yes", "no", "prohibit-password", "without-password", "forced-commands-only"):
+            data["ssh_root_login"] = value != "no"
+        if key == "passwordauthentication" and value in ("yes", "no"):
+            data["ssh_password_auth"] = value == "yes"
+    if certificate and Path(certificate).is_absolute():
+        expiry = output("openssl", "x509", "-in", certificate, "-noout", "-enddate")
+        if expiry and expiry.startswith("notAfter="):
+            try:
+                instant = parsedate_to_datetime(expiry.split("=", 1)[1])
+                if instant.tzinfo and 0 <= instant.timestamp() <= 2**34:
+                    data["certificate_expiry"] = int(instant.timestamp())
+            except (ValueError, OverflowError, OSError):
+                pass
+    return data
+
+
 def inventory(include_network=False, apt_based=False, zypp=False, dnf5=False):
     """Probe independently so unavailable tools never affect advisory coverage."""
     data = {"collector_version": VERSION}
@@ -693,7 +742,8 @@ def inventory(include_network=False, apt_based=False, zypp=False, dnf5=False):
     return data
 
 
-def build_report(host_id, repos, checker=None, *, collect_inventory=True, include_network=False, vendor_advisories=True, include_rpms=False):
+def build_report(host_id, repos, checker=None, *, collect_inventory=True, include_network=False, vendor_advisories=True, include_rpms=False,
+                 include_health=False, health_certificate=""):
     repos=valid_repos(repos)
     info=os_info()
     coverage=[]; findings=[]
@@ -737,6 +787,8 @@ def build_report(host_id, repos, checker=None, *, collect_inventory=True, includ
                 **({"reboot_required": True} if suite and Path("/run/reboot-required").is_file() else {}),
                 advisories=[dict(row,packages=sorted(row["packages"]),cves=sorted(row["cves"])) for _,row in sorted(merged.items())])
 
+    if collect_inventory and include_health:
+        report["inventory"].update(health_facts(health_certificate))
     if collect_inventory and include_rpms and (supported or zypp):
         try:
             packages = [p for p in installed_packages() if p["name"] != "gpg-pubkey"]
@@ -858,6 +910,8 @@ def main():
     cfg.read(args.config)
     options = dict(vendor_advisories=cfg.getboolean("apt", "vendor_advisories", fallback=True),
                    collect_inventory=cfg.getboolean("inventory", "enabled", fallback=True),
+                   include_health=cfg.getboolean("inventory", "include_health", fallback=False),
+                   health_certificate=cfg.get("inventory", "health_certificate", fallback=""),
                    include_rpms=cfg.getboolean("inventory", "include_rpms", fallback=False),
                    include_network=cfg.getboolean("inventory", "include_network", fallback=False))
     if args.json:

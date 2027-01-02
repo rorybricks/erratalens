@@ -64,6 +64,8 @@
       enabled = {{ erratalens_collect_inventory | bool | lower }}
       include_network = {{ erratalens_include_network | bool | lower }}
       include_rpms = {{ erratalens_include_rpms | bool | lower }}
+      include_health = {{ erratalens_include_health | bool | lower }}
+      health_certificate = {{ erratalens_health_certificate }}
 
       [apt]
       vendor_advisories = {{ erratalens_vendor_advisories | bool | lower }}

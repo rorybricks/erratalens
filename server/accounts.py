@@ -23,7 +23,7 @@ CREATE INDEX IF NOT EXISTS login_user ON login_sessions(username);
 """
 USERNAME = re.compile(r"[a-z][a-z0-9._-]{0,47}")
 ROLES = {"viewer": "Read-only", "admin": "Administrator"}
-READ_ONLY = {"dashboard", "vendor_overview", "risk_dashboard", "host_detail", "history", "history_csv", "advisory_explorer",
+READ_ONLY = {"dashboard", "health_advisor", "vendor_overview", "risk_dashboard", "host_detail", "history", "history_csv", "advisory_explorer",
              "advisory_csv", "notifications", "notification_state", "patch_sla", "static"}
 PUBLIC = {"report_api", "register_api", "health", "site_icon"}
 LIFETIME = timedelta(hours=12)
@@ -81,7 +81,7 @@ def register(app, db, signing_key):
             return
         if app.config["DEMO"]:
             if request.remote_addr not in ("127.0.0.1", "::1") or request.endpoint in {
-                    "login", "logout", "account", "users", "edit_user", "login_css"}:
+                    "login", "logout", "account", "users", "review_finding", "edit_user", "login_css"}:
                 abort(403)
             return
         if request.endpoint in {"login", "login_css"}:
