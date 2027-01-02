@@ -101,6 +101,30 @@ class AccountTests(unittest.TestCase):
             self.assertEqual(client.get("/").status_code, 401)
         self.assertEqual(self.login(self.client, password=NEW).status_code, 303)
 
+    def test_browser_logout_with_cached_basic_credentials(self):
+        html = {"Accept": "text/html"}
+        fetch = {"Sec-Fetch-Mode": "cors"}
+        self.assertEqual(self.client.get("/", auth=ROOT, headers=html).location, "/login?next=/")
+        self.create()
+        self.login(self.client)
+        # A cached admin password must not override a viewer's active session.
+        self.assertEqual(self.client.get("/users", headers=html, auth=ROOT).status_code, 403)
+        page = self.client.get("/", headers=html, auth=ROOT)
+        self.assertIn("Sign out", page.text)
+        token = re.search(r'name="token" value="([^"]+)"', page.text)[1]
+        self.assertEqual(self.client.post("/logout", headers=html, auth=ROOT).status_code, 403)
+        result = self.client.post("/logout", headers=html, auth=ROOT, data={"token": token})
+        self.assertEqual(result.status_code, 303)
+        self.assertEqual(result.location, "/login")
+        self.assertEqual(self.client.get("/compliance", headers=html, auth=ROOT).location, "/login?next=/compliance")
+        for path in ("/notifications.json", "/history.csv", "/"):
+            response = self.client.get(path, headers=fetch, auth=ROOT)
+            self.assertEqual(response.status_code, 401)
+            self.assertNotIn("WWW-Authenticate", response.headers)
+        self.assertEqual(self.client.post("/logout", headers=html, auth=ROOT).location, "/login")
+        self.assertEqual(self.client.get("/", auth=ROOT).status_code, 200)
+        self.assertEqual(self.client.post("/api/v1/enrollments", headers=html, auth=ROOT).status_code, 415)
+
     def test_logout_expiry_and_redirects(self):
         self.assertTrue(self.client.get("/", headers={"Accept": "text/html"}).location.startswith("/login"))
         response = self.login(self.client, *ROOT, query="?next=//example.com")
