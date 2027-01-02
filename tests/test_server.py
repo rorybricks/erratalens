@@ -105,6 +105,46 @@ class AppTests(unittest.TestCase):
                     collection_method="ansible", scanner="openscap", profile="example", content_version="1",
                     score=75, rules=[dict(id="rule1", severity="high", result="fail", title="Example check")])
 
+    def test_compliance_dashboard(self):
+        from compliance import dashboard
+
+        def view(**filters):
+            with connect(self.path) as db:
+                return dashboard(db, filters, self.clock)
+
+        self.assertEqual(self.client.get("/compliance").status_code, 401)
+        self.assertEqual(view()["totals"], {"Never scanned": 1})
+        self.assertEqual(view(age="Last 7 days")["rows"], [])
+        report = self.compliance_report()
+        rule = report["rules"][0]
+
+        def submit(name, results, age=0):
+            body = dict(report, report_id=name, observed_at=stamp(self.clock - timedelta(days=age)),
+                        score=None, rules=[dict(rule, result=result) for result in results])
+            self.assertEqual(self.client.post("/api/v1/compliance/reports", headers=self.auth, json=body).status_code, 201)
+
+        submit("first", ["fail", "fail", "unknown"], 8)
+        self.assertEqual(view()["common"], [("rule1", "Example check", 1)])
+        self.assertEqual(view(age="Over 7 days")["rows"][0]["unresolved"], 1)
+        self.assertIsNone(view(rule="rule1")["rows"][0]["score"])
+        self.assertEqual(view(status="Passed")["rows"], [])
+        submit("manual", ["pass", "notchecked", "error"], 4)
+        self.assertEqual(view()["totals"], {"Incomplete": 1})
+        self.assertEqual(view()["common"], [])
+        submit("na", ["notapplicable", "notselected"], 3)
+        self.assertEqual(view()["totals"], {"Incomplete": 1})
+        submit("last", ["pass", "notapplicable"])
+        submit("delayed", ["fail"], 1)
+        self.assertEqual(view()["totals"], {"Passed": 1})
+        self.assertEqual(view(rule="rule1")["rows"], [])
+        self.assertEqual(view(q="LAB", profile="example")["rows"][0]["id"], "lab")
+        self.assertEqual(view(profile="other")["rows"], [])
+        self.assertIn(b'id="view-Compliance" checked', self.client.get(
+            "/hosts/lab?tab=compliance", headers=self.admin).data)
+        self.management_post("/hosts/lab/archive")
+        self.assertEqual(view()["total"], 0)
+        self.assertIn(b"No active hosts", self.client.get("/compliance", headers=self.admin).data)
+
     def test_compliance_is_independent(self):
         report = self.compliance_report()
         path = "/api/v1/compliance/reports"
@@ -1018,6 +1058,11 @@ class AppTests(unittest.TestCase):
         demo=create_app({"TESTING":True,"DATABASE":str(Path(self.temp.name)/"demo.sqlite"),"DEMO":True,"NOW":lambda:self.clock})
         self.assertEqual(demo.test_cli_runner().invoke(args=["seed-demo"]).exit_code,0)
         client=demo.test_client()
+        self.assertIn(b"3 of 4 active hosts assessed", client.get("/compliance").data)
+        page = client.get("/compliance?team=Platform&environment=Production&rule=audit").data
+        self.assertIn(b"Database VM", page)
+        self.assertNotIn(b"Web VM", page)
+        self.assertNotIn(b"Worker VM", page)
         self.assertIn(b"Synthetic host reports only",client.get("/").data)
         self.assertIn(b"Coverage incomplete",client.get("/").data)
         self.assertEqual(client.post("/api/v1/enrollments",json={"label":"Demo","repos":["baseos"]}).status_code,403)

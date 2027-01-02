@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Compliance · ErrataLens{% endblock %}
+{% block content %}
+<div class="row heading">
+  <div><h1>Compliance</h1><p>Latest OpenSCAP results · {{ total - totals['Never scanned'] }} of {{ total }} active hosts assessed</p></div>
+  <a class="button" href="{{ url_for('compliance_dashboard', age='Over 7 days') }}">Scans older than 7 days</a>
+</div>
+{% set colors = {'Failed':'danger', 'Incomplete':'warn', 'Never scanned':'muted', 'Passed':'good'} %}
+<div class="metrics host-metrics scan-metrics">
+  {% for status, hint in [('Failed','At least one failed rule'), ('Incomplete','Unresolved or no evaluated rules'), ('Never scanned','No assessment received'), ('Passed','All evaluated checks passed')] %}
+  <div><a href="{{ url_for('compliance_dashboard', status=status) }}"><small>{{ status }}</small><strong>{{ totals[status] }}</strong><span>{{ hint }}</span></a></div>
+  {% endfor %}
+</div>
+<section class="panel">
+  <div class="panel-title row"><h2>Host assessments <span class="num">{{ rows|length }}</span></h2><small>Latest scan per host · UTC</small></div>
+  <form class="filters">
+    <input type="search" name="q" aria-label="Search hosts" placeholder="Host name or ID" value="{{ filters.q }}">
+    {% for key, title, values in [('status','All results',statuses),('profile','All profiles',choices.profile),('team','All teams',choices.team),('environment','All environments',choices.environment),('age','Any scan age',['Last 7 days','Over 7 days'])] %}
+    <select name="{{ key }}" aria-label="{{ title }}"><option value="">{{ title }}</option>
+      {% for v in values %}<option {% if filters[key] == v %}selected{% endif %}>{{ v }}</option>{% endfor %}
+    </select>
+    {% endfor %}
+    {% if filters.rule %}<input type="hidden" name="rule" value="{{ filters.rule }}">{% endif %}
+    <button>Apply</button><a href="{{ url_for('compliance_dashboard') }}">Reset</a>
+  </form>
+  {% if filters.rule %}<div class="panel-title">Failed rule · <code>{{ filters.rule }}</code></div>{% endif %}
+  {% if rows %}
+  <div class="scroll"><table class="fleet scan-table">
+    <thead><tr><th>Host</th><th>Profile</th><th>Result</th><th>Score</th><th>Passed</th><th>Failed</th><th>Unresolved</th><th>Last scan</th></tr></thead>
+    <tbody>{% for h in rows %}
+      <tr>
+        <td><a class="host" href="{{ url_for('host_detail',host_id=h.id,tab='compliance',_anchor='host-tabs') if h.observed else url_for('host_detail',host_id=h.id) }}">{{ h.label }}</a>
+          <small>{{ [h.team, h.environment]|select|join(' · ') }}</small></td>
+        <td data-label="Profile">{{ (h.profile|replace('xccdf_org.ssgproject.content_profile_', '', 1)) if h.profile else '—' }}{% if h.version %}<small>Content {{ h.version }}</small>{% endif %}</td>
+        <td data-label="Result"><span class="badge {{ colors[h.status] }}">{{ h.status }}</span></td>
+        <td data-label="Score">{% if h.score is not none %}<b>{{ h.score|round(2) }}%</b><progress max="100" value="{{ h.score }}" aria-label="Score for {{ h.label }}"></progress>{% else %}—{% endif %}</td>
+        <td data-label="Passed">{{ h.passed if h.observed else '—' }}</td>
+        <td data-label="Failed">{{ h.failed if h.observed else '—' }}</td>
+        <td data-label="Unresolved">{{ h.unresolved if h.observed else '—' }}</td>
+        <td data-label="Last scan">{{ h.observed[:16]|replace('T',' ') if h.observed else 'Never' }}{% if h.age == 'Over 7 days' %}<small class="stale">{{ h.age }}</small>{% endif %}</td>
+      </tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<div class="empty">{{ 'No hosts match these filters.' if total else 'No active hosts. Enroll a host to track its OpenSCAP results.' }}</div>{% endif %}
+</section>
+{% if common and not filters.rule %}
+<section class="panel">
+  <div class="panel-title row"><h2>Most common failed rules</h2><small>Hosts matching the filters</small></div>
+  {% for key, title, count in common %}
+  <a class="row scan-rule" href="{{ url_for('compliance_dashboard', **dict(filters, rule=key)) }}">
+    <span>{{ title }}<small>{{ key }}</small></span><b>{{ count }} host{{ 's' if count != 1 }}</b>
+  </a>
+  {% endfor %}
+</section>
+{% endif %}
+{% endblock %}
+{% block footer %}Results reflect the last scan, regardless of age. Unresolved rules include errors, unknown results and unchecked rules. Scores come from OpenSCAP and depend on the selected profile.{% endblock %}

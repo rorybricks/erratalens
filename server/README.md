@@ -662,3 +662,31 @@ prevent startup. All facts accept `eq` and `ne`. Integers also accept
 | Integer | `root_used_percent`, `root_inode_percent`, `failed_services`, `certificate_days`, `support_days`, `patch_age` (days), `uptime_seconds`, `memory_bytes`, `cpu_count`, `package_count` |
 | Boolean | `kernel_mismatch`, `reboot_required`, `repository_complete`, `firewalld_active`, `ssh_root_login`, `ssh_password_auth`, `time_synced` |
 | Text | `selinux`, `crypto_policy`, `virtualization`, `os_id`, `os_version` (quote numeric versions) |
+
+## OpenSCAP compliance dashboard
+
+Open **Security → Compliance** at `/compliance`. Viewers and administrators
+can see every active host, including those with no patch or OpenSCAP
+reports. Archived hosts are excluded. Use the separate
+[Ansible role](../ansible/README.md#openscap-compliance) to submit assessments.
+
+The cards count all active hosts by their most recent assessment across
+profiles. Results use observation time, with the last submission winning
+a tie. The dashboard preserves the OpenSCAP score when available. It
+does not apply a score threshold or change the Fleet patch status.
+
+| Last result | Meaning |
+| --- | --- |
+| Failed | At least one rule failed, even if other checks were unresolved. |
+| Incomplete | No failures, but at least one error, unknown or unchecked rule, or no passing rules. |
+| Never scanned | The server has received no assessment for this host. |
+| Passed | At least one passing rule, no failures and no unresolved rules. |
+
+Select a card to filter hosts. Search by label or host ID and filter by
+team, environment, profile, result and scan age. The seven-day marker
+highlights older scans and leaves their last result intact. Check the
+timestamp before relying on an assessment.
+
+The five most common failed rules count distinct matching hosts per
+rule ID. Select a rule to see affected hosts. Select an assessed host
+to open its **Compliance** tab. **Reset** clears all filters.

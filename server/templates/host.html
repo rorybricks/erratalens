@@ -51,9 +51,10 @@
   {% else %}<small>No pending advisories in the repositories checked.{% if h.vendor.findings %} <a href="#vendor">Vendor updates found outside this score.</a>{% endif %}</small>{% endif %}
 </section>
 {% include "vendor_details.html" %}
-<div class="host-tabs">
+{% set selected_tab = 'Compliance' if assessment and request.args.get('tab') == 'compliance' else 'Overview' %}
+<div class="host-tabs" id="host-tabs">
 {% for tab in ['Overview','Advisories','Packages','Repositories','History'] + (['Compliance'] if assessment else []) %}
-<input class="tab-control" type="radio" name="view" autocomplete="off" id="view-{{ tab }}" {% if loop.first %}checked{% endif %}>
+<input class="tab-control" type="radio" name="view" autocomplete="off" id="view-{{ tab }}" {% if tab == selected_tab %}checked{% endif %}>
 <label for="view-{{ tab }}">{{ tab }}</label>
 {% endfor %}
 <div class="tab-content overview-tab">
@@ -142,6 +143,7 @@
 <div class="tab-content compliance-tab">
   <section class="panel">
     <div class="panel-title"><h2>Latest OpenSCAP assessment</h2>
+      <a href="{{ url_for('compliance_dashboard') }}">Fleet compliance</a>
       <p>{{ assessment.observed_at[:16]|replace('T',' ') }} UTC · Ansible</p></div>
     <div class="management">
       <p>{{ assessment.profile }} · Content {{ assessment.content_version }}</p>

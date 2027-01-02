@@ -333,3 +333,13 @@ dialog.management{position:relative;max-width:min(100%,520px);border:1px solid v
 #view-Compliance:checked~.compliance-tab{display:block}
 .compliance-tab .table-scroll{overflow:auto}
 .compliance-tab td:first-child,.compliance-tab p{overflow-wrap:anywhere;white-space:normal}
+.scan-metrics>div{padding:0;border-top:3px solid #c54856}
+.scan-metrics>div:nth-child(2){border-top-color:#d59b35}
+.scan-metrics>div:nth-child(3){border-top-color:#8293a8}
+.scan-metrics>div:last-child{border-top-color:#08766f}
+.scan-metrics a{display:block;color:inherit;text-decoration:none;padding:18px}
+.scan-metrics a:hover,.scan-rule:hover{background:#f5f9fc}
+.scan-table progress{display:block;width:68px;height:7px;accent-color:#08766f;margin-top:4px}
+.scan-rule{padding:14px 20px;border-bottom:1px solid var(--line);font-size:14px;text-decoration:none;overflow-wrap:anywhere}
+.scan-rule:last-child{border:0}
+.scan-rule small{margin-top:4px}
