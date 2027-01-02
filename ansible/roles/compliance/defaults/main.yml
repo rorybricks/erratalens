@@ -1,0 +1,7 @@
+---
+erratalens_state_dir: "{{ lookup('ansible.builtin.env', 'HOME') }}/.local/state/erratalens"
+erratalens_openscap_install: false
+erratalens_openscap_packages: [openscap-scanner, scap-security-guide]
+erratalens_openscap_profile: ""
+erratalens_openscap_content: ""
+erratalens_openscap_timeout: 1800

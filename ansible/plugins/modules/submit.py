@@ -21,7 +21,8 @@ def submit(params):
             or parsed.query or parsed.fragment):
         raise ValueError("Invalid server URL")
     label = params["label"]
-    repos = agent.valid_repos(params["repos"])
+    compliance = params["kind"] == "compliance"
+    repos = None if compliance and params["repos"] is None else agent.valid_repos(params["repos"])
     directory = Path(params["state_dir"])
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     metadata = directory.stat()
@@ -33,11 +34,11 @@ def submit(params):
         fcntl.flock(lock, fcntl.LOCK_EX)
         if path.exists():
             state = json.loads(agent.read_private(path))
-            if state["server"] != base or state["required_repos"] != repos:
+            if state["server"] != base or (repos is not None and state["required_repos"] != repos):
                 raise ValueError("Stored server or repository scope differs from inventory")
         else:
-            if not params["admin_password"]:
-                raise ValueError("Initial enrollment requires erratalens_admin_password")
+            if not params["admin_password"] or not repos:
+                raise ValueError("Initial enrollment requires erratalens_admin_password and erratalens_repos")
             with open_url(base + "/api/v1/enrollments", method="POST",
                           url_username="admin", url_password=params["admin_password"],
                           force_basic_auth=True, follow_redirects="none", validate_certs=True,
@@ -47,6 +48,11 @@ def submit(params):
             state = agent.enroll(base, enrollment["registration_token"])
             agent.save(path, state)
         report = dict(params["report"], host_id=state["system_id"], collection_method="ansible")
+        if compliance:
+            result = agent.request(base, "/api/v1/compliance/reports", report, state["token"])
+            if result.get("status") not in ("stored", "duplicate"):
+                raise ValueError("Unexpected compliance response")
+            return result["status"]
         result = agent.request(base, "/api/v1/reports", report, state["token"])
         if result.get("status") not in ("complete", "partial", "failed", "duplicate"):
             raise ValueError("Unexpected report response")
@@ -56,7 +62,8 @@ def submit(params):
 def main():
     module = AnsibleModule(argument_spec=dict(
         server=dict(type="str", required=True), label=dict(type="str", required=True),
-        repos=dict(type="list", elements="str", required=True),
+        kind=dict(choices=["patch", "compliance"], default="patch"),
+        repos=dict(type="list", elements="str"),
         report=dict(type="dict", required=True),
         state_dir=dict(type="path", required=True),
         admin_password=dict(type="str", no_log=True),

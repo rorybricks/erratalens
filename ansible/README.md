@@ -6,7 +6,7 @@ collection from the CI artifact or build from the repository root.
 
 ```bash
 bash ansible/check.sh
-ansible-galaxy collection install dist/rorybricks-erratalens-0.10.0.tar.gz
+ansible-galaxy collection install dist/rorybricks-erratalens-0.11.0.tar.gz
 cp ansible/inventory.example.yml inventory.yml
 ansible-vault create credentials.yml
 ```
@@ -138,3 +138,51 @@ the controller even when the repository check fails. For installed agents,
 the client role writes the equivalent configuration. Set
 `erratalens_package_state: latest` to upgrade existing clients. See the
 [server guide](../server/README.md#rpm-vendor-assessment) for channel selection.
+
+## OpenSCAP compliance
+
+Upgrade the ErrataLens server first and install collection 0.11.0.
+The `rorybricks.erratalens.compliance` role runs independently. It does
+not install the ErrataLens agent, collect patch data or remediate findings.
+
+Add selected hosts to `erratalens_compliance` using their existing Ansible
+inventory names. For example, on a RHEL 9 host with compatible content:
+
+```yaml
+erratalens_compliance:
+  hosts:
+    web01:
+      erratalens_server_url: https://errata.example.org
+      erratalens_openscap_install: true
+      erratalens_openscap_content: /usr/share/xml/scap/ssg/content/ssg-rhel9-ds.xml
+      erratalens_openscap_profile: cis_server_l1
+```
+
+Use a trusted local benchmark or data stream. Check the available profile
+IDs with `oscap info /path/to/content.xml`. Supply a full XCCDF ID or the
+SSG suffix. Set the correct path and profile for each distribution.
+Package installation defaults to off. When enabled it installs
+`erratalens_openscap_packages` (defaults to openscap-scanner and
+scap-security-guide). The scan timeout defaults to 1800 seconds and can
+be changed with `erratalens_openscap_timeout`.
+
+For an existing agentless host, use the same controller, server URL and
+private `erratalens_state_dir` used for patch collection. Run the separate
+playbook directly or schedule it in AWX.
+
+```bash
+ansible-playbook -i inventory.yml rorybricks.erratalens.compliance
+```
+
+For a new host without controller state, set `erratalens_repos` to its
+repository IDs and pass `--ask-vault-pass -e @credentials.yml` on the
+first run for enrollment. Omit the admin password on recurring runs.
+Do not enroll an existing agent-managed host again. Its local token is
+not available to the controller automatically.
+
+OpenSCAP runs with privilege escalation on the target. Exit 2 means the
+scan completed with findings. Temporary XML is removed after parsing.
+Only the controller needs HTTPS connectivity to ErrataLens. A failed
+scan or upload fails the task and leaves the previous assessment visible.
+Check the timestamp under **Host → Compliance**. The tab appears after
+the first successful upload. Check mode skips assessment and submission.

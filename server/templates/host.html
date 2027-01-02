@@ -52,7 +52,7 @@
 </section>
 {% include "vendor_details.html" %}
 <div class="host-tabs">
-{% for tab in ['Overview','Advisories','Packages','Repositories','History'] %}
+{% for tab in ['Overview','Advisories','Packages','Repositories','History'] + (['Compliance'] if assessment else []) %}
 <input class="tab-control" type="radio" name="view" autocomplete="off" id="view-{{ tab }}" {% if loop.first %}checked{% endif %}>
 <label for="view-{{ tab }}">{{ tab }}</label>
 {% endfor %}
@@ -138,6 +138,26 @@
 <div class="tab-content repos-tab">
 <section class="panel"><div class="panel-title"><h2>Repository coverage · last attempt</h2><p>Fresh means the collector reported fresh metadata. No metadata is not evidence that a repository is secure.</p></div><div class="scroll"><table><thead><tr><th>Repository</th><th>Coverage</th></tr></thead><tbody>{% for r,state in h.coverage.items() %}<tr><td>{{ r }}</td><td><span class="badge {{ 'good' if state=='fresh' else 'warn' }}">{{ state|replace('_',' ') }}</span></td></tr>{% endfor %}</tbody></table></div></section>
 </div>
+{% if assessment %}
+<div class="tab-content compliance-tab">
+  <section class="panel">
+    <div class="panel-title"><h2>Latest OpenSCAP assessment</h2>
+      <p>{{ assessment.observed_at[:16]|replace('T',' ') }} UTC · Ansible</p></div>
+    <div class="management">
+      <p>{{ assessment.profile }} · Content {{ assessment.content_version }}</p>
+      <p><b>Score {{ assessment.score|round(2) if assessment.score is not none else 'unavailable' }}</b>
+      {% for result, count in assessment.counts.items() %} · {{ count }} {{ result }}{% endfor %}</p>
+    </div>
+    <div class="table-scroll"><table>
+      <thead><tr><th>Rule</th><th>Severity</th><th>Result</th></tr></thead>
+      <tbody>{% for rule in assessment.rules %}
+        <tr><td>{{ rule.title }}<br><small>{{ rule.id }}</small></td>
+          <td>{{ rule.severity }}</td><td>{{ rule.result }}</td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+  </section>
+</div>
+{% endif %}
 <div class="tab-content history-tab">
 <section class="panel">
   <div class="panel-title"><h2>Recent report attempts</h2><p>Pending counts appear only for complete checks. Reboot hints reflect the time of each check.</p></div>

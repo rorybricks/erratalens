@@ -1,0 +1,7 @@
+---
+- name: Assess OpenSCAP compliance independently of patch collection
+  hosts: erratalens_compliance
+  gather_facts: false
+  become: true
+  roles:
+    - rorybricks.erratalens.compliance

@@ -8,7 +8,7 @@
 <p>Current database · {{ counts.hosts }} hosts including archived hosts · {{ counts.reports }} reports</p>
 <section class="panel management">
   <h2>Export server data</h2>
-  <p>Download all hosts, registration and reporting token hashes, user accounts and password hashes, account activity, Advisor reviews, tags, exposure settings, archive history, reports including optional RPM inventories, first-seen dates and SLA settings. Store the file securely. It contains sensitive inventory and is unencrypted.</p>
+  <p>Download all hosts, registration and reporting token hashes, user accounts and password hashes, account activity, Advisor reviews, OpenSCAP reports, tags, exposure settings, archive history, reports including optional RPM inventories, first-seen dates and SLA settings. Store the file securely. It contains sensitive inventory and is unencrypted.</p>
   <p>For a final migration, pause writes before exporting. Changes after the snapshot stay on this server.</p>
   <form method="post" action="{{ url_for('export_backup') }}">
     <input type="hidden" name="token" value="{{ token('backup-export') }}">

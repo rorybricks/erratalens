@@ -138,7 +138,8 @@ reporting token hashes, revocations and form replay protection.
 Keep the same server URL and trusted TLS identity. Agents store the URL
 and their own credentials locally. The Ansible controller also keeps its
 own state. Preserve these files to keep existing registrations working.
-Version 4 backups include Advisor reviews. Copy custom rule files separately.
+Version 5 backups include OpenSCAP assessments. Version 4 backups still
+import with Advisor reviews and no compliance assessments. Copy custom rule files separately.
 Versions 1–3 still import without reviews. Version 3 added support for host exposure overrides, named users, salted
 password hashes, roles, enabled status and account history. Version 2
 imports keep accounts and default to risk file exposure settings. The

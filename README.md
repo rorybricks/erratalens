@@ -78,6 +78,9 @@ update repository aliases from `zypper lr -E`.
 
 Install the client through the [signed APT repository](packaging/README.md#debian-and-ubuntu-lts)
 or use the [agentless Ansible role](ansible/README.md#agentless-collection).
+
+Run the separate [OpenSCAP compliance role](ansible/README.md#openscap-compliance)
+on its own schedule. The host's **Compliance** tab shows the latest score and rule results.
 Enroll with `ubuntu-security` on Ubuntu or `debian-security` on Debian.
 The [APT checks](client/README.md#debian-and-ubuntu-lts)
 use local security indexes and [vendor notices](client/README.md#apt-vendor-advisories)

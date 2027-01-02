@@ -1,0 +1,40 @@
+---
+- name: Require an explicit local benchmark and profile
+  ansible.builtin.assert:
+    that:
+      - erratalens_openscap_profile | length > 0
+      - erratalens_openscap_content is match('^/')
+      - erratalens_server_url is match('^https://')
+
+- name: Install OpenSCAP and security content when requested
+  ansible.builtin.package:
+    name: "{{ erratalens_openscap_packages }}"
+    state: present
+  when: erratalens_openscap_install | bool
+
+- name: Assess the managed host without remediation
+  rorybricks.erratalens.openscap:
+    content: "{{ erratalens_openscap_content }}"
+    profile: "{{ erratalens_openscap_profile }}"
+    timeout: "{{ erratalens_openscap_timeout }}"
+  register: erratalens_compliance_scan
+  when: not ansible_check_mode
+
+- name: Submit OpenSCAP results over HTTPS from the controller
+  rorybricks.erratalens.submit:
+    kind: compliance
+    server: "{{ erratalens_server_url }}"
+    label: "{{ inventory_hostname }}"
+    state_dir: "{{ erratalens_state_dir }}"
+    report: "{{ erratalens_compliance_scan.report }}"
+    repos: "{{ erratalens_repos | default(omit) }}"
+    admin_password: "{{ erratalens_admin_password | default(omit) }}"
+  delegate_to: localhost
+  become: false
+  no_log: true
+  when: not ansible_check_mode
+
+- name: Show OpenSCAP result counts
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }} · {{ erratalens_compliance_scan.summary }}"
+  when: not ansible_check_mode
