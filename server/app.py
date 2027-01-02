@@ -11,6 +11,7 @@ import re
 import secrets
 import sqlite3
 import tempfile
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -169,7 +170,17 @@ def connect(path):
 def initialize(path):
     Path(path).parent.mkdir(parents=True,exist_ok=True)
     with connect(path) as db:
-        db.execute("PRAGMA journal_mode=WAL")
+        # Concurrent workers upgrading a new database to WAL can get
+        # SQLITE_BUSY immediately, even with a busy timeout configured.
+        deadline = time.monotonic() + 10
+        while True:
+            try:
+                db.execute("PRAGMA journal_mode=WAL").fetchone()
+                break
+            except sqlite3.OperationalError as exc:
+                if getattr(exc, "sqlite_errorcode", 0) != sqlite3.SQLITE_BUSY or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.05)
         db.executescript(SCHEMA + advisor.SCHEMA + accounts.SCHEMA + intelligence.SCHEMA + rpm_vendor.SCHEMA)
         advisories.initialize_history(db)
 
