@@ -14,3 +14,4 @@ version=$(awk '/^version:/ {print $2}' ansible/galaxy.yml)
 ansible-galaxy collection install "dist/rorybricks-erratalens-$version.tar.gz" -p "$ANSIBLE_COLLECTIONS_PATH" --no-deps
 ansible-playbook -i ansible/inventory.example.yml --syntax-check rorybricks.erratalens.deploy
 ansible-playbook -i ansible/inventory.example.yml --syntax-check rorybricks.erratalens.collect
+ansible-playbook -i ansible/inventory.example.yml --syntax-check rorybricks.erratalens.compliance

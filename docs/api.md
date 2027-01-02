@@ -158,3 +158,32 @@ Omit unavailable values. Use JSON booleans for `firewalld_active`,
 (0–1000000) and `certificate_expiry` (Unix seconds, 0–17179869184)
 as integers. `crypto_policy` is the base policy name (1–128 printable
 characters). See [Health Advisor](../server/README.md#health-advisor).
+
+## OpenSCAP assessments
+
+`POST /api/v1/compliance/reports` accepts JSON using the existing host
+Bearer token. The request size limit is 2 MiB. Example for one rule:
+
+```json
+{
+  "schema_version": 1,
+  "host_id": "web01",
+  "report_id": "a2efea8d-1c27-4074-aeac-f6ea870cdf26",
+  "observed_at": "2026-04-15T12:00:00Z",
+  "scanner": "openscap",
+  "collection_method": "ansible",
+  "profile": "xccdf_org.example_profile_local",
+  "content_version": "1.0",
+  "score": null,
+  "rules": [
+    {"id": "xccdf_org.example_rule_manual", "title": "Manual review", "severity": "medium", "result": "notchecked"}
+  ]
+}
+```
+
+Send up to 10,000 individual XCCDF results with the default XCCDF score
+(0–100 or null when absent). Counts are derived from the rules. Raw XML
+is excluded. A new report returns 201, an identical replay 200 and a
+conflicting report ID 409. Assessments are retained independently of
+patch history. The host page shows the most recent assessment by
+observation time across profiles.

@@ -21,6 +21,7 @@ import advisor
 import advisories
 import alerts
 import backup
+import compliance
 import trends
 import sla
 import risk
@@ -181,7 +182,7 @@ def initialize(path):
                 if getattr(exc, "sqlite_errorcode", 0) != sqlite3.SQLITE_BUSY or time.monotonic() >= deadline:
                     raise
                 time.sleep(0.05)
-        db.executescript(SCHEMA + advisor.SCHEMA + accounts.SCHEMA + intelligence.SCHEMA + rpm_vendor.SCHEMA)
+        db.executescript(SCHEMA + compliance.SCHEMA + advisor.SCHEMA + accounts.SCHEMA + intelligence.SCHEMA + rpm_vendor.SCHEMA)
         advisories.initialize_history(db)
 
 def latest(db, host_id, complete=False, limit=1):
@@ -445,7 +446,7 @@ def create_app(config=None):
             advisory["url"] = advisories.vendor_link(item["finding_os"], item["finding_version"], advisory["id"])
             for name in advisory["packages"]:
                 packages.setdefault(name, []).append(advisory["id"])
-        return render_template("host.html", h=item, intel=context, packages=packages, token=tag_token(host_id), history=history, demo=app.config["DEMO"])
+        return render_template("host.html", h=item, assessment=compliance.latest(db(), host_id), intel=context, packages=packages, token=tag_token(host_id), history=history, demo=app.config["DEMO"])
     @app.post("/api/v1/register")
     def register_api():
         # One-time, expiring credential is issued by an administrator.
@@ -469,8 +470,9 @@ def create_app(config=None):
             db().execute("UPDATE hosts SET token_hash=? WHERE id=?",(digest(report_token),host["id"]))
             db().execute("DELETE FROM enrollments WHERE token_hash=?",(digest(token),))
         return jsonify(system_id=host["id"],token=report_token,required_repos=json.loads(host["repos"])),201
-    @app.post("/api/v1/reports")
-    def report_api():
+    @app.post("/api/v1/compliance/reports", defaults={"kind": "compliance"})
+    @app.post("/api/v1/reports", defaults={"kind": "patch"})
+    def report_api(kind):
         # Demo is fixture-only. Live endpoint requires an individually enrolled host token.
         if app.config["DEMO"]: abort(403)
         if not request.is_json: return jsonify(error="JSON required"),415
@@ -482,7 +484,15 @@ def create_app(config=None):
         if not host or not host["token_hash"] or not token or not hmac.compare_digest(host["token_hash"],digest(token)):
             return jsonify(error="Unauthorized"),401
         try:
-            result,code=ingest(db(),host,raw,app.config["NOW"]())
+            current = app.config["NOW"]()
+            if kind == "compliance":
+                observed = parse_time(raw.get("observed_at"))
+                if observed > current + timedelta(minutes=5):
+                    raise ValueError("Future compliance observation")
+                raw["observed_at"] = stamp(observed)
+                result, code = compliance.store(db(), host, raw)
+            else:
+                result, code = ingest(db(), host, raw, current)
         except (ValueError,TypeError,OverflowError) as e:
             return jsonify(error=str(e)),400
         return jsonify(status=result),code

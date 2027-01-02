@@ -100,7 +100,38 @@ class AppTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 advisor.load_rules(path)
 
+    def compliance_report(self):
+        return dict(schema_version=1, host_id="lab", report_id="check1", observed_at=stamp(self.clock),
+                    collection_method="ansible", scanner="openscap", profile="example", content_version="1",
+                    score=75, rules=[dict(id="rule1", severity="high", result="fail", title="Example check")])
+
+    def test_compliance_is_independent(self):
+        report = self.compliance_report()
+        path = "/api/v1/compliance/reports"
+        def send(**changes):
+            return self.client.post(path, headers=self.auth, json=dict(report, **changes)).status_code
+        self.assertEqual(self.client.post(path, json=report).status_code, 401)
+        self.assertEqual(send(host_id="other"), 401)
+        self.assertEqual(send(score=True), 400)
+        self.assertEqual(send(rules=[]), 400)
+        self.assertEqual(send(rules=[dict(report["rules"][0], result="good")]), 400)
+        self.assertEqual(send(xml="<raw/>"), 400)
+        self.assertEqual(send(observed_at=stamp(self.clock + timedelta(hours=1))), 400)
+        self.assertEqual(send(), 201)
+        self.assertEqual(send(), 200)
+        self.assertEqual(send(score=99), 409)
+        self.assertEqual(send(report_id="old", observed_at=stamp(self.clock - timedelta(days=1)), score=None), 201)
+        page = self.client.get("/hosts/lab", headers=self.admin)
+        self.assertIn(b"Example check", page.data)
+        self.assertIn(b"Score 75", page.data)
+        self.assertEqual(self.state()["status"], "never")
+        self.assertEqual(self.send().status_code, 201)
+        self.management_post("/hosts/lab/revoke")
+        self.assertEqual(send(), 401)
+
     def test_backup_web_migration(self):
+        self.assertEqual(self.client.post("/api/v1/compliance/reports", headers=self.auth,
+                                         json=self.compliance_report()).status_code, 201)
         import backup
         self.raw["inventory"] = dict(root_disk=dict(used=95, total=100))
         self.assertEqual(self.send().status_code, 201)

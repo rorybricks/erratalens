@@ -23,7 +23,7 @@ def exercise(directory):
     with make_server("127.0.0.1", 0, app, ssl_context=(cert, key)) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         inventory = directory / "inventory.ini"
-        inventory.write_text("[erratalens_agentless]\nworker ansible_connection=local ansible_become=false\n")
+        inventory.write_text("[erratalens_agentless]\nworker ansible_connection=local ansible_become=false\n[erratalens_compliance]\nworker\n")
         settings = directory / "settings.json"
         state = directory / "private"
         variables = dict(erratalens_server_url=f"https://127.0.0.1:{server.server_port}",
@@ -35,11 +35,22 @@ def exercise(directory):
                                 "rorybricks.erratalens.collect"], check=True,
                                env=dict(os.environ, SSL_CERT_FILE=cert, no_proxy="127.0.0.1"))
                 variables.pop("erratalens_admin_password", None)
+            variables.update(erratalens_openscap_content=str(Path(__file__).with_name("test-benchmark.xml").resolve()),
+                             erratalens_openscap_profile="xccdf_org.example_profile_local")
+            settings.write_text(json.dumps(variables))
+            subprocess.run(["ansible-playbook", "-i", str(inventory), "-e", "@"+str(settings),
+                            "rorybricks.erratalens.compliance"], check=True,
+                           env=dict(os.environ, SSL_CERT_FILE=cert, no_proxy="127.0.0.1"))
         finally:
             server.shutdown()
         with connect(db_path) as db:
             hosts = db.execute("SELECT id, label FROM hosts").fetchall()
             assert len(hosts) == 1 and hosts[0]["label"] == "worker"
+            assessment, = db.execute("SELECT payload FROM compliance_reports").fetchall()
+            result = json.loads(assessment["payload"])
+            assert result["host_id"] == hosts[0]["id"]
+            assert result["rules"] == [dict(id="xccdf_org.example_rule_manual", title="Manual review",
+                                            result="notchecked", severity="medium")]
             reports = db.execute("SELECT payload FROM reports").fetchall()
             assert len(reports) == 2
             for row in reports:

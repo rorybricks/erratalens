@@ -23,12 +23,14 @@ V2_TABLES = {
     "user_events": "created,actor,action,target",
 }
 V3_TABLES = {**V2_TABLES, "exposure": "host_id,exposed"}
-TABLES = {**V3_TABLES, "advisor_reviews": "host_id,rule_id,revision,first_seen,actor,reason,expires"}
+V4_TABLES = {**V3_TABLES, "advisor_reviews": "host_id,rule_id,revision,first_seen,actor,reason,expires"}
+TABLES = {**V4_TABLES, "compliance_reports": "host_id,id,observed,payload"}
 V1_HEADER = b'{"erratalens_backup":1}\n'
 V2_HEADER = b'{"erratalens_backup":2}\n'
 V3_HEADER = b'{"erratalens_backup":3}\n'
-HEADER = b'{"erratalens_backup":4}\n'
-VERSIONS = {V1_HEADER: V1_TABLES, V2_HEADER: V2_TABLES, V3_HEADER: V3_TABLES, HEADER: TABLES}
+V4_HEADER = b'{"erratalens_backup":4}\n'
+HEADER = b'{"erratalens_backup":5}\n'
+VERSIONS = {V1_HEADER: V1_TABLES, V2_HEADER: V2_TABLES, V3_HEADER: V3_TABLES, V4_HEADER: V4_TABLES, HEADER: TABLES}
 MAX_LINE = 32 * 1024 * 1024
 WEB_LIMIT = 512 * 1024 * 1024
 INVALID = (ValueError, RecursionError, OverflowError, sqlite3.IntegrityError)
@@ -95,6 +97,12 @@ def validate_row(table, row):
     elif table == "hosts":
         repos = json.loads(row["repos"])
         if not isinstance(repos, list) or not all(isinstance(r, str) for r in repos):
+            raise ValueError
+    elif table == "compliance_reports":
+        import compliance
+        report = json.loads(row["payload"])
+        compliance.validate(report)
+        if (report["host_id"], report["report_id"], report["observed_at"]) != (row["host_id"], row["id"], row["observed"]):
             raise ValueError
     elif table == "reports":
         payload = row["payload"]

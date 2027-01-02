@@ -206,7 +206,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install 'ansible-core>=2.18,<2.19' -r server/requirements.txt
-      - name: Build collection and verify repeated agentless reports over HTTPS
+      - name: Install OpenSCAP for the local test benchmark
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends openscap-scanner
+      - name: Build collection and verify patch and compliance reports over HTTPS
         run: |
           source ansible/check.sh
           PYTHONPATH=server python ansible/test_collect.py

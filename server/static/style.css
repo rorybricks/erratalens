@@ -330,3 +330,6 @@ dialog.management{position:relative;max-width:min(100%,520px);border:1px solid v
   .advice summary span:nth-child(3){grid-column:1/4;grid-row:2}
   .advice-body{padding:14px}
 }
+#view-Compliance:checked~.compliance-tab{display:block}
+.compliance-tab .table-scroll{overflow:auto}
+.compliance-tab td:first-child,.compliance-tab p{overflow-wrap:anywhere;white-space:normal}
