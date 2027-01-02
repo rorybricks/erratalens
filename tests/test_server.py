@@ -31,9 +31,67 @@ class AppTests(unittest.TestCase):
         form = page.split(f'action="/backup/{action}"')[1]
         return re.search(r'name="token" value="([^"]+)"', form)[1]
 
+    def advisor_token(self):
+        page = self.client.get("/advisor", headers=self.admin).get_data(as_text=True)
+        return re.search(r'name="token" value="([^"]+)"', page.split('action="/advisor/lab/root-space"')[1])[1]
+
+    def test_advisor_review_lifecycle(self):
+        from advisor import evaluate, load_rules
+        rules = load_rules()
+        def view():
+            with connect(self.path) as db:
+                return evaluate(db, rules, self.clock, 24)
+        def review(action, token, days=1):
+            return self.client.post("/advisor/lab/root-space", headers=self.admin,
+                                    data=dict(action=action, token=token, reason="maintenance", days=days)).status_code
+        self.assertEqual(self.client.get("/advisor").status_code, 401)
+        self.raw["inventory"] = dict(root_disk=dict(used=90, total=100))
+        self.assertEqual(self.send().status_code, 201)
+        self.assertEqual(view()["counts"], {"Open": 1})
+        self.assertEqual(view()["unknown"], 1)
+        token = self.advisor_token()
+        self.assertEqual(review("ack", "invalid"), 403)
+        self.assertEqual(review("exception", token, 366), 400)
+        self.assertEqual(review("ack", token), 303)
+        self.assertEqual(review("ack", token), 403)
+        self.send(self.next())
+        self.assertEqual(view()["counts"], {"Acknowledged": 1})
+        self.assertEqual(review("reopen", self.advisor_token()), 303)
+        self.assertEqual(review("exception", self.advisor_token()), 303)
+        self.assertEqual(view()["counts"], {"Exception": 1})
+        self.clock += timedelta(days=2)
+        self.assertFalse(view()["findings"])
+        self.assertEqual(len(view()["coverage"][0]["missing"]), len(rules))
+        self.send(self.next())
+        self.assertEqual(view()["counts"], {"Open": 1})
+        self.assertEqual(review("ack", self.advisor_token()), 303)
+        self.send(self.next(inventory=dict(root_disk=dict(used=89, total=100))))
+        self.assertFalse(view()["findings"])
+        self.send(self.next())
+        self.assertEqual(view()["counts"], {"Open": 1})
+        self.management_post("/hosts/lab/archive")
+        self.assertFalse(view()["coverage"])
+
+    def test_advisor_rule_validation(self):
+        import advisor
+        path = Path(self.temp.name) / "rules.yml"
+        rule = dict(id="custom", title="Review services", severity="Low", fact="failed_services",
+                    op="gte", value=2, impact="Unavailable services", remediation="Check logs")
+        path.write_text(json.dumps([rule]))
+        loaded = advisor.load_rules(path)["custom"]
+        self.assertIsNone(advisor.matches(loaded, {}))
+        self.assertTrue(advisor.matches(loaded, dict(failed_services=2)))
+        for change in (dict(value=True), dict(op="exec"), dict(fact="shell"), dict(id="root-space")):
+            path.write_text(json.dumps([dict(rule, **change)]))
+            with self.assertRaises(ValueError):
+                advisor.load_rules(path)
+
     def test_backup_web_migration(self):
         import backup
+        self.raw["inventory"] = dict(root_disk=dict(used=95, total=100))
         self.assertEqual(self.send().status_code, 201)
+        self.assertEqual(self.client.post("/advisor/lab/root-space", headers=self.admin,
+                         data=dict(token=self.advisor_token(), action="ack", reason="maintenance")).status_code, 303)
         pending = self.client.post("/api/v1/enrollments", headers=self.admin,
                                    json=dict(label="Pending", repos=["baseos"])).json
         self.management_post("/hosts", label="Temporary", repos="baseos")

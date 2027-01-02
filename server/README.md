@@ -138,7 +138,8 @@ reporting token hashes, revocations and form replay protection.
 Keep the same server URL and trusted TLS identity. Agents store the URL
 and their own credentials locally. The Ansible controller also keeps its
 own state. Preserve these files to keep existing registrations working.
-Version 3 backups preserve host exposure overrides, named users, salted
+Version 4 backups include Advisor reviews. Copy custom rule files separately.
+Versions 1–3 still import without reviews. Version 3 added support for host exposure overrides, named users, salted
 password hashes, roles, enabled status and account history. Version 2
 imports keep accounts and default to risk file exposure settings. The
 downloaded intelligence cache is rebuilt by the next synchronization. Restore before creating users on the
@@ -611,3 +612,52 @@ counts. Archiving alone still permits reporting. **Restore** returns the host
 to the fleet without changing its credentials. Daily history preserves the
 periods when the host was active. **Delete** permanently removes the host,
 its credentials, tags and all report history after confirmation.
+
+## Health Advisor
+
+Open **Health Advisor** at `/advisor` or follow the link from a host.
+Filter by host, severity or review status. The counters cover all active
+hosts. Expand a finding for its evidence, impact, recommended action and
+first and last observations. The Advisor never executes remediation.
+
+The [14 built-in checks](advisor.yaml) use the latest report. Missing
+facts and stale reports appear under **Check coverage** as unknown.
+A partial or failed scan can still provide inventory. The repository
+check flags any incomplete report, so inspect its details for the cause.
+A kernel difference alone does not establish a pending security update.
+See the [optional probes](../client/README.md#health-advisor) for SSH,
+time, services, certificates and other local checks.
+
+Viewers can read findings. Administrators can acknowledge an issue or
+grant an exception for 1–365 days with a reason. Both remain visible
+with the reviewer's name. Reopen manually to clear a review. Exceptions
+expire automatically. Reviews apply to one host and rule revision until
+a passing observation ends the episode. Missing data does not end it.
+The server derives earlier matches from retained reports.
+
+To add local checks, mount a trusted YAML file read-only, set
+`ERRATALENS_ADVISOR_RULES` to its path inside the server and restart.
+For example, to flag hosts up for at least 180 days, use this file.
+
+```yaml
+- id: long-uptime
+  title: Review long-running hosts
+  severity: Low
+  fact: uptime_seconds
+  op: gte
+  value: 15552000
+  impact: A new kernel may still be waiting for a reboot.
+  remediation: Compare running and installed kernels before scheduling downtime.
+```
+
+Supply up to 100 rules. IDs must be unique across both files, start with
+a lowercase letter and use only lowercase letters, digits and hyphens
+(up to 64 characters). Use Critical, High, Medium or Low. Invalid rules
+prevent startup. All facts accept `eq` and `ne`. Integers also accept
+`lt`, `lte`, `gt` and `gte`.
+
+| Type | Facts |
+| --- | --- |
+| Integer | `root_used_percent`, `root_inode_percent`, `failed_services`, `certificate_days`, `support_days`, `patch_age` (days), `uptime_seconds`, `memory_bytes`, `cpu_count`, `package_count` |
+| Boolean | `kernel_mismatch`, `reboot_required`, `repository_complete`, `firewalld_active`, `ssh_root_login`, `ssh_password_auth`, `time_synced` |
+| Text | `selinux`, `crypto_policy`, `virtualization`, `os_id`, `os_version` (quote numeric versions) |

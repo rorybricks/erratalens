@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Health Advisor · ErrataLens{% endblock %}
+{% block content %}
+<div class="row heading">
+  <div><h1>Health Advisor</h1><p>System health and configuration · {{ rules|length }} rules across {{ coverage|length }} active hosts</p></div>
+  <a class="button" href="#coverage">Check coverage</a>
+</div>
+<div class="metrics host-metrics advisor-metrics">
+  <div><small>Open findings</small><strong>{{ counts['Open'] }}</strong><span>Awaiting review</span></div>
+  <div><small>Affected hosts</small><strong>{{ affected }}</strong><span>Including reviewed issues</span></div>
+  <div><small>Acknowledged</small><strong>{{ counts['Acknowledged'] }}</strong><span>{{ counts['Exception'] }} active exceptions</span></div>
+  <div><small>Incomplete evidence</small><strong>{{ unknown }}</strong><span>Hosts with unknown checks</span></div>
+</div>
+<section class="panel">
+  <div class="panel-title row"><h2>Recommendations <span class="num">{{ visible|length }}</span></h2><small>First and last observed · UTC</small></div>
+  <form class="filters">
+    <select name="host" aria-label="Host"><option value="">All hosts</option>
+    {% for c in coverage %}<option value="{{ c.host.id }}" {% if request.args.host==c.host.id %}selected{% endif %}>{{ c.host.label }}</option>{% endfor %}</select>
+    {% for key, title, values in [('severity','All severities',levels),('status','All statuses',['Open','Acknowledged','Exception'])] %}
+    <select name="{{ key }}" aria-label="{{ title }}"><option value="">{{ title }}</option>
+      {% for v in values %}<option {% if request.args[key] == v %}selected{% endif %}>{{ v }}</option>{% endfor %}
+    </select>
+    {% endfor %}
+    <button>Apply</button><a href="{{ url_for('health_advisor') }}">Reset</a>
+  </form>
+  {% for f in visible %}
+  <details class="advice">
+    <summary>
+      <span class="badge {{ {'Critical':'Critical','High':'Important','Medium':'Moderate','Low':'Low'}[f.rule.severity] }}">{{ f.rule.severity }}</span>
+      <b>{{ f.rule.title }}</b><span>{{ f.host.label }}</span>
+      <span class="badge {{ 'warn' if f.status=='Open' else 'muted' }}">{{ f.status }}</span>
+      <span class="disclosure" aria-hidden="true">⌄</span>
+    </summary>
+    <div class="advice-body">
+      <div class="row"><a class="host" href="{{ url_for('host_detail',host_id=f.host.id) }}">{{ f.host.label }}</a>
+      <small>{{ f.first[:16]|replace('T',' ') }} → {{ f.last[:16]|replace('T',' ') }}</small></div>
+      <p><b>Evidence</b> · <code>{{ f.rule.fact }}</code> = {{ f.value }} · Rule {{ f.rule.id }}</p>
+      <p><b>Impact</b> · {{ f.rule.impact }}</p>
+      <p><b>Recommended action</b> · {{ f.rule.remediation }}</p>
+      {% if f.review %}<p>Reviewed by {{ f.review.actor }} · {{ f.review.reason }}{% if f.review.expires %} · Expires {{ f.review.expires[:16]|replace('T',' ') }} UTC{% endif %}</p>{% endif %}
+      {% if g.is_admin %}
+      <form class="review-form" method="post" action="{{ url_for('review_finding',host_id=f.host.id,rule_id=f.rule.id) }}">
+        <input type="hidden" name="token" value="{{ f.token }}">
+        {% if f.review %}<button name="action" value="reopen">Reopen</button>
+        {% else %}
+        <label>Reason<input name="reason" required maxlength="300"></label>
+        <button name="action" value="ack">Acknowledge</button>
+        <label>Exception days<input type="number" min="1" max="365" name="days" value="30"></label>
+        <button name="action" value="exception">Grant exception</button>
+        {% endif %}
+      </form>
+      {% endif %}
+    </div>
+  </details>
+  {% else %}<div class="empty">No matching findings. Check coverage below for missing evidence.</div>{% endfor %}
+</section>
+<section class="panel" id="coverage">
+  <div class="panel-title"><h2>Check coverage</h2><p>Unknown checks have missing or stale evidence. Expand a host to see which rules could not run.</p></div>
+  {% for c in coverage if not request.args.host or request.args.host == c.host.id %}
+  <details class="advice"><summary><b>{{ c.host.label }}</b><span>{{ rules|length - c.missing|length }} / {{ rules|length }} evaluated</span>
+    <span>{{ c.issues }} findings</span><span class="badge muted">{{ c.missing|length }} unknown</span><span class="disclosure" aria-hidden="true">⌄</span></summary>
+    <div class="advice-body">{% if not c.fresh %}<p>Waiting for a fresh report.</p>{% endif %}
+    {{ c.missing|join(' · ') or 'All checks evaluated.' }}</div>
+  </details>
+  {% else %}<div class="empty">No matching active hosts.</div>{% endfor %}
+</section>
+{% endblock %}

@@ -269,3 +269,27 @@ If the RPM query fails or the full list would exceed the report limits,
 the collector omits it and continues sending repository results. Older
 reports and backups retain previously submitted inventories. See the
 [server guide](../server/README.md#rpm-vendor-assessment) for channel setup.
+
+## Health Advisor
+
+Upgrade the server first. To enable additional read-only checks, edit
+the existing `[inventory]` section of the client configuration.
+
+```ini
+[inventory]
+enabled = true
+include_health = true
+# Optional local PEM file
+health_certificate = /etc/pki/tls/certs/site.pem
+```
+
+Health probes default to off. They report root inode use, failed systemd
+service count, installed firewalld activity, time synchronization, system
+crypto policy, SSH defaults and optionally the certificate expiry time.
+Only summary values leave the host. Missing tools, permissions or a missing
+certificate path leave the corresponding checks unknown. The certificate
+check reads one local file and does not probe a network endpoint.
+
+`sshd -T` describes global defaults. Per-connection Match rules can differ.
+Root login includes key-only access. Check for alternative firewall software
+before changing firewalld.

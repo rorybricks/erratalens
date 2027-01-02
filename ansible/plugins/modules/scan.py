@@ -11,6 +11,8 @@ def main():
         collect_inventory=dict(type="bool", default=True),
         include_network=dict(type="bool", default=False),
         include_rpms=dict(type="bool", default=False),
+        include_health=dict(type="bool", default=False),
+        health_certificate=dict(type="str", default=""),
         vendor_advisories=dict(type="bool", default=True),
     ))
     try:

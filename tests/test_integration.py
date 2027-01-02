@@ -43,6 +43,21 @@ def runner(output="",stderr="",updateinfo=True,checksum_ok=True):
     return invoke
 
 class CollectorTests(unittest.TestCase):
+    def test_health_summary(self):
+        outputs = ["private.service loaded failed failed", "LoadState=loaded\nActiveState=inactive",
+                   "yes", "DEFAULT:LOCAL", "permitrootlogin prohibit-password\npasswordauthentication no",
+                   "notAfter=Jan  1 00:00:00 2030 GMT"]
+        with patch.object(agent.subprocess, "run", side_effect=[
+                subprocess.CompletedProcess([], 0, stdout=value) for value in outputs]):
+            health = agent.health_facts("/etc/demo.pem")
+        health.pop("root_inode_percent", None)
+        self.assertEqual(health, dict(failed_services=1, firewalld_active=False, time_synced=True,
+                                      crypto_policy="DEFAULT", ssh_root_login=True, ssh_password_auth=False,
+                                      certificate_expiry=1893456000))
+        with patch.object(agent.subprocess, "run", side_effect=FileNotFoundError), patch.object(
+                agent.os, "statvfs", side_effect=OSError):
+            self.assertEqual(agent.health_facts(), {})
+
     def test_package_upload_opt_in(self):
         with patch.object(agent, "os_info", return_value=dict(ID="rocky", VERSION_ID="9")), \
                 patch.object(agent, "inventory", return_value={}), patch.object(agent, "reboot_hint", return_value={}), \

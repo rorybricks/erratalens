@@ -9,7 +9,7 @@ trap 'rm -rf "$root"' EXIT
 mkdir -p "$root/DEBIAN" dist
 cat > "$root/DEBIAN/control" <<CONTROL
 Package: erratalens-client
-Version: $version-4
+Version: $version-5
 Section: admin
 Priority: optional
 Architecture: all

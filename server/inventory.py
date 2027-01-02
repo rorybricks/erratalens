@@ -17,8 +17,9 @@ VENDORS = {
     "almalinux": ("AlmaLinux", "https://wiki.almalinux.org/release-notes/"),
     "rhel": ("RHEL", "https://access.redhat.com/support/policy/updates/errata"),
 }
-TEXT_LIMITS = {"hostname": 253, "collector_version": 64, "virtualization": 128, "latest_kernel": 256}
-LIMITS = {"cpu_count": 10**6, "package_count": 10**8, "memory_bytes": 2**63,
+TEXT_LIMITS = {"crypto_policy": 128, "hostname": 253, "collector_version": 64, "virtualization": 128, "latest_kernel": 256}
+LIMITS = {"certificate_expiry": 2**34, "root_inode_percent": 100, "failed_services": 1000000,
+          "cpu_count": 10**6, "package_count": 10**8, "memory_bytes": 2**63,
           "uptime_seconds": 2**32, "last_upgrade": 2**34}
 
 
@@ -31,6 +32,8 @@ def validate_inventory(data):
                      and value.isprintable() and bool(value.strip()))
         elif key in LIMITS:
             valid = type(value) is int and 0 <= value <= LIMITS[key]
+        elif key in ("firewalld_active", "ssh_root_login", "ssh_password_auth", "time_synced"):
+            valid = type(value) is bool
         elif key == "selinux":
             valid = value in ("Disabled", "Enforcing", "Permissive")
         elif key == "root_disk":

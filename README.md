@@ -14,6 +14,10 @@ daily by default. Set `ERRATALENS_FEEDS=0` for offline deployments.
 
 [![Fleet overview showing one compliant host, one with pending updates and two with unknown compliance](docs/screenshots/fleet.png)](docs/screenshots/fleet.png)
 
+Open **[Health Advisor](server/README.md#health-advisor)** in the collapsible sidebar to review system health, see which checks lack evidence and track exceptions. Expand a finding to see the reported value, impact and recommended action.
+
+[![Health Advisor showing disk usage and recommended actions for the database host](docs/screenshots/advisor.png)](docs/screenshots/advisor.png)
+
 Open **Risk** to [compare risk over time](server/README.md#risk-dashboard),
 review the highest-risk hosts and track new and resolved CVEs. The demo
 uses synthetic vulnerability intelligence and exposure settings.

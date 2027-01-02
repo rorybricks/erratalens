@@ -22,4 +22,6 @@ erratalens_package_state: present
 erratalens_collect_inventory: true
 erratalens_include_network: false
 erratalens_include_rpms: false
+erratalens_include_health: false
+erratalens_health_certificate: ''
 erratalens_vendor_advisories: true

@@ -1,0 +1,55 @@
+{% macro entry(endpoint,label,path) %}
+<a href="{{ url_for(endpoint) }}" title="{{ label }}" aria-label="{{ label }}"{% if request.endpoint == endpoint %} aria-current="page"{% endif %}>
+  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="{{ path }}"/></svg><span>{{ label }}</span>
+</a>
+{% endmacro %}
+<input id="nav-toggle" type="checkbox" aria-label="Toggle navigation" aria-controls="primary">
+<aside class="sidebar">
+  <div class="brand-row">
+    <a class="brand" href="{{ url_for('dashboard') }}"><img src="{{ url_for('static', filename='logo.svg') }}" width="31" height="31" alt="">ErrataLens</a>
+    <label for="nav-toggle" title="Toggle navigation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg></label>
+  </div>
+  <nav aria-label="Main" id="primary">
+    <strong>Overview</strong>
+    {{ entry('dashboard','Fleet','M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z') }}
+    {{ entry('history','History','M3 12a9 9 0 1 0 2-6L3 8M3 3v5h5M12 7v5l3 2') }}
+    {{ entry('health_advisor','Health Advisor','M2 12h5l3-8 4 16 3-8h5') }}
+    <strong>Security</strong>
+    {{ entry('risk_dashboard','Risk','M12 2l8 3v6q0 7-8 11Q4 18 4 11V5zM12 8v4m0 4h.01') }}
+    {{ entry('advisory_explorer','Advisories','M5 3h10l4 4v14H5zM14 3v5h5M9 12h6M9 16h6') }}
+    {{ entry('vendor_overview','Vendor assessment','M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10') }}
+    {{ entry('patch_sla','Patch SLAs','M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 15l3 3 5-5') }}
+    <strong>Workspace</strong>
+    {{ entry('notifications','Notifications','M4 17h16l-2-4V9a6 6 0 0 0-12 0v4zM10 20q2 2 4 0') }}
+    {% if g.is_admin or config.DEMO %}
+    {{ entry('manage_hosts','Manage hosts','M3 4h18v6H3zM3 14h18v6H3zM7 7h1m-1 10h1') }}
+    {% endif %}
+    {% if g.is_admin %}
+    {{ entry('feed_admin','Intelligence','M12 3a9 9 0 1 0 .01 0M3 12h18M12 3q-8 9 0 18 8-9 0-18') }}
+    {{ entry('users','Users','M9 4a4 4 0 1 0 .01 0M2 21v-2q0-5 7-5t7 5v2M16 4q6 4 0 8m2 3q4 1 4 6') }}
+    {{ entry('backup_page','Backup & restore','M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0') }}
+    {% endif %}
+  </nav>
+  {% if config.DEMO %}<span class="version">Demo · Synthetic host reports only</span>
+  {% else %}<div class="identity">
+    <a href="{{ url_for('account') }}" title="My account">{{ g.username }}</a>
+    {% if session.sid %}<form method="post" action="{{ url_for('logout') }}">
+      <input type="hidden" name="token" value="{{ user_token('logout') }}"><button>Sign out</button>
+    </form>{% endif %}
+  </div>{% endif %}
+</aside>
+<script nonce="{{ g.script_nonce }}">
+(() => {
+  const toggle = document.getElementById("nav-toggle");
+  const desktop = matchMedia("(min-width: 901px)");
+  function restore() {
+    toggle.checked = false;
+    try { if (desktop.matches) toggle.checked = localStorage.getItem("erratalens.sidebar") === "collapsed"; } catch {}
+  }
+  restore();
+  desktop.addEventListener("change", restore);
+  toggle.addEventListener("change", () => {
+    try { if (desktop.matches) localStorage.setItem("erratalens.sidebar", toggle.checked ? "collapsed" : "expanded"); } catch {}
+  });
+})();
+</script>
