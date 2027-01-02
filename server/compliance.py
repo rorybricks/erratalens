@@ -2,6 +2,7 @@
 """Store OpenSCAP assessments independently of patch reports."""
 import json
 from collections import Counter
+from datetime import datetime, timedelta
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS compliance_reports (
@@ -61,3 +62,62 @@ def latest(db, host_id):
         report["counts"] = Counter(rule["result"] for rule in report["rules"])
         report["rules"].sort(key=lambda rule: rule["result"] not in ("fail", "error", "unknown"))
         return report
+
+
+STATUSES = ("Failed", "Incomplete", "Never scanned", "Passed")
+
+
+def dashboard(db, args, current):
+    """Summarize only the most recent assessment of each active host."""
+    hosts = db.execute("""
+        SELECT h.id,h.label,t.team,t.environment,c.observed,c.payload
+        FROM active_hosts h LEFT JOIN host_tags t ON t.host_id=h.id
+        LEFT JOIN compliance_reports c ON c.rowid=(
+            SELECT r.rowid FROM compliance_reports r WHERE r.host_id=h.id
+            ORDER BY r.observed DESC,r.rowid DESC LIMIT 1)
+    """)
+    choices = {k: set() for k in ("team", "environment", "profile")}
+    filters = {k: args.get(k, "").strip() for k in (*choices, "q", "status", "age", "rule")}
+    totals = Counter()
+    failures = Counter()
+    titles = {}
+    rows = []
+    for host in hosts:
+        report = json.loads(host["payload"]) if host["payload"] else {}
+        rules = report.get("rules", [])
+        counts = Counter(rule["result"] for rule in rules)
+        unresolved = sum(counts[k] for k in ("error", "unknown", "notchecked"))
+        if not report:
+            status = "Never scanned"
+        elif counts["fail"]:
+            status = "Failed"
+        elif unresolved or not counts["pass"]:
+            status = "Incomplete"
+        else:
+            status = "Passed"
+        totals[status] += 1
+        age = ""
+        if report:
+            older = datetime.fromisoformat(host["observed"]) < current - timedelta(days=7)
+            age = "Over 7 days" if older else "Last 7 days"
+        row = dict(id=host["id"], label=host["label"], team=host["team"], environment=host["environment"],
+                   observed=host["observed"], profile=report.get("profile"), version=report.get("content_version"),
+                   score=report.get("score"), failed=counts["fail"], passed=counts["pass"],
+                   unresolved=unresolved, status=status, age=age)
+        for key in choices:
+            if row[key]:
+                choices[key].add(row[key])
+        if any(filters[k] and filters[k] != row[k] for k in (*choices, "status", "age")):
+            continue
+        if filters["q"].casefold() not in (host["label"] + " " + host["id"]).casefold():
+            continue
+        failed = {rule["id"]: rule["title"] for rule in rules if rule["result"] == "fail"}
+        if filters["rule"] and filters["rule"] not in failed:
+            continue
+        rows.append(row)
+        failures.update(failed.keys())
+        titles.update(failed)
+    rows.sort(key=lambda r: (STATUSES.index(r["status"]), -r["failed"], r["label"].casefold(), r["id"]))
+    common = [(key, titles[key], count) for key, count in failures.most_common(5)]
+    return dict(rows=rows, total=sum(totals.values()), totals=totals, filters=filters, common=common,
+                choices={k: sorted(v) for k, v in choices.items()}, statuses=STATUSES)

@@ -18,6 +18,10 @@ Open **[Health Advisor](server/README.md#health-advisor)** in the collapsible si
 
 [![Health Advisor showing disk usage and recommended actions for the database host](docs/screenshots/advisor.png)](docs/screenshots/advisor.png)
 
+Open **[Compliance](server/README.md#openscap-compliance-dashboard)** to review the latest OpenSCAP assessment for each active host, find unscanned hosts and see which rules fail most often. Select a host for its rule results.
+
+[![OpenSCAP compliance dashboard showing four hosts and common failed rules](docs/screenshots/compliance.png)](docs/screenshots/compliance.png)
+
 Open **Risk** to [compare risk over time](server/README.md#risk-dashboard),
 review the highest-risk hosts and track new and resolved CVEs. The demo
 uses synthetic vulnerability intelligence and exposure settings.

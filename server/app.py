@@ -424,6 +424,10 @@ def create_app(config=None):
         if failed:
             raise click.ClickException("RPM metadata refresh incomplete")
 
+    @app.get("/compliance")
+    def compliance_dashboard():
+        return render_template("compliance.html", **compliance.dashboard(db(), request.args, app.config["NOW"]()))
+
     @app.get("/hosts/<host_id>")
     def host_detail(host_id):
         host=db().execute("SELECT * FROM hosts WHERE id=?",(host_id,)).fetchone()
@@ -865,6 +869,24 @@ def create_app(config=None):
                     if index < {"demo-web":4, "demo-db":3, "demo-worker":2}[hid]:
                         raw["advisories"].append(dict(id=f"ALSA:DEMO-01{index}", severity=severity,
                             packages=["demo-library"], cves=[f"CVE-2099-001{index}"]))
+            if hid != "demo-worker":
+                checks = [("audit", "Enable the audit service", "high"),
+                          ("password", "Disable SSH password authentication", "medium"),
+                          ("clock", "Synchronize the system clock", "medium"),
+                          ("logs", "Restrict access to system logs", "low")]
+                results = {"demo-web": ["fail", "pass", "pass", "pass"],
+                           "demo-db": ["fail", "fail", "pass", "notchecked"],
+                           "demo-lab": ["pass"] * 4}[hid]
+                assessment = dict(schema_version=1, host_id=hid, report_id="demo-scan",
+                    observed_at=stamp(t - timedelta(hours=number)), scanner="openscap", collection_method="ansible",
+                    profile="cis_server_l1" if pending else "standard", content_version="demo",
+                    score={"demo-web": 75, "demo-db": 33.3, "demo-lab": 100}[hid],
+                    rules=[dict(id=key, title=title, severity=level, result=result)
+                           for (key, title, level), result in zip(checks, results)])
+                compliance.validate(assessment)
+                with db():
+                    db().execute("INSERT INTO compliance_reports VALUES (?,?,?,?)",
+                                 (hid, assessment["report_id"], assessment["observed_at"], json.dumps(assessment)))
             # Seed a month of synthetic daily checks before the latest snapshot.
             for age in range(29, days, -1):
                 when = current - timedelta(days=age)
