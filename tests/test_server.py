@@ -31,6 +31,20 @@ class AppTests(unittest.TestCase):
         form = page.split(f'action="/backup/{action}"')[1]
         return re.search(r'name="token" value="([^"]+)"', form)[1]
 
+    def test_concurrent_database_startup(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        path = str(Path(self.temp.name) / "new.sqlite")
+        ready = Barrier(4, timeout=10)
+        def start(_):
+            ready.wait()
+            initialize(path)
+        with ThreadPoolExecutor(max_workers=4) as workers:
+            list(workers.map(start, range(4)))
+        with connect(path) as db:
+            self.assertEqual(db.execute("PRAGMA journal_mode").fetchone()[0], "wal")
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM advisor_reviews").fetchone()[0], 0)
+
     def advisor_token(self):
         page = self.client.get("/advisor", headers=self.admin).get_data(as_text=True)
         return re.search(r'name="token" value="([^"]+)"', page.split('action="/advisor/lab/root-space"')[1])[1]
