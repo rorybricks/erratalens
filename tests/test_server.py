@@ -145,6 +145,19 @@ class AppTests(unittest.TestCase):
         self.assertEqual(view()["total"], 0)
         self.assertIn(b"No active hosts", self.client.get("/compliance", headers=self.admin).data)
 
+    def test_api_validation_errors_are_public_messages(self):
+        for endpoint, headers, body, error in (
+                ("register", {}, dict(schema_version=1, agent_version=" "), "Invalid agent version"),
+                ("reports", self.auth, dict(self.raw, observed_at="invalid"), "Invalid report"),
+                ("compliance/reports", self.auth, dict(self.compliance_report(), score=-1),
+                 "Invalid compliance report"),
+                ("enrollments", self.admin, dict(label="Example", repos=[], hours=0),
+                 "Invalid enrollment label, repositories or expiration")):
+            with self.subTest(endpoint=endpoint):
+                response = self.client.post("/api/v1/" + endpoint, headers=headers, json=body)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json, {"error": error})
+
     def test_compliance_is_independent(self):
         report = self.compliance_report()
         path = "/api/v1/compliance/reports"
