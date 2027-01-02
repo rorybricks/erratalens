@@ -42,9 +42,14 @@ their own role or disable themselves. **Account activity** shows the last 50
 account changes, including who made them. Deleting a user keeps this history.
 
 Browser sessions use secure cookies and expire after 12 hours. **Sign out**
-ends the current session. Changing a password or role, disabling an account
-or deleting it revokes all its sessions. Existing HTTP Basic clients can
-continue to use administrator credentials. Apply rate limits at the HTTPS
+ends the current session. Find it at the bottom of the desktop sidebar
+(exit icon when collapsed) or beside the menu on mobile. Browser requests
+use the ErrataLens sign-in form even when the browser sends cached Basic
+credentials. If a reverse proxy also requires authentication, its login
+is managed separately. Changing a password or role, disabling an account
+or deleting it revokes all its sessions. HTTP Basic remains available to
+automation and the enrollment API. For dashboard scripts, omit browser
+fetch metadata and use the default curl Accept header (`*/*`). Apply rate limits at the HTTPS
 proxy, especially for sign-in and HTTP Basic requests.
 
 ## Enroll one agent

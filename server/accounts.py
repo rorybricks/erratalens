@@ -87,17 +87,25 @@ def register(app, db, signing_key):
         if request.endpoint in {"login", "login_css"}:
             return
         auth = request.authorization
+        # Browsers can silently resend cached Basic credentials after logout.
+        # Keep dashboard navigation and its subrequests on revocable sessions.
+        html = "text/html" in request.headers.get("Accept", "")
+        browser = request.endpoint != "enrollment_api" and (html or "Sec-Fetch-Mode" in request.headers)
         user = None
-        if auth and auth.type == "basic":
+        if browser:
+            user = current_user()
+        elif auth and auth.type == "basic":
             user = authenticate(auth.username or "", auth.password or "")
         elif not request.headers.get("Authorization") and request.endpoint != "enrollment_api":
             user = current_user()
         if not user:
-            if request.endpoint == "notification_state" and not auth:
-                return Response("Authentication required", 401)
-            if (request.method == "GET" and "text/html" in request.headers.get("Accept", "")
+            if browser and request.endpoint == "logout":
+                return redirect(url_for("login"), code=303)
+            if (request.method == "GET" and html
                     and request.endpoint not in {"static", "notification_state"}):
                 return redirect(url_for("login", next=request.full_path.rstrip("?")))
+            if browser or request.endpoint == "notification_state":
+                return Response("Authentication required", 401)
             return Response("Authentication required", 401, {"WWW-Authenticate": 'Basic realm="ErrataLens"'})
         g.username = user["username"]
         g.is_admin = user["role"] == "admin"
