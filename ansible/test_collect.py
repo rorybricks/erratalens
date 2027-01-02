@@ -27,20 +27,24 @@ def exercise(directory):
         settings = directory / "settings.json"
         state = directory / "private"
         variables = dict(erratalens_server_url=f"https://127.0.0.1:{server.server_port}",
-                         erratalens_admin_password=password, erratalens_state_dir=str(state))
+                         erratalens_state_dir=str(state))
+        env = dict(os.environ, SSL_CERT_FILE=cert, no_proxy="127.0.0.1")
+        # Only the first controller invocation needs the enrollment secret.
+        env.pop("ERRATALENS_TEST_PASSWORD", None)
+        variables["erratalens_admin_password"] = "{{ lookup('ansible.builtin.env', 'ERRATALENS_TEST_PASSWORD') }}"
         try:
-            for _ in range(2):
+            for attempt in range(2):
                 settings.write_text(json.dumps(variables))
                 subprocess.run(["ansible-playbook", "-i", str(inventory), "-e", "@"+str(settings),
                                 "rorybricks.erratalens.collect"], check=True,
-                               env=dict(os.environ, SSL_CERT_FILE=cert, no_proxy="127.0.0.1"))
+                               env=env if attempt else dict(env, ERRATALENS_TEST_PASSWORD=password))
                 variables.pop("erratalens_admin_password", None)
             variables.update(erratalens_openscap_content=str(Path(__file__).with_name("test-benchmark.xml").resolve()),
                              erratalens_openscap_profile="xccdf_org.example_profile_local")
             settings.write_text(json.dumps(variables))
             subprocess.run(["ansible-playbook", "-i", str(inventory), "-e", "@"+str(settings),
                             "rorybricks.erratalens.compliance"], check=True,
-                           env=dict(os.environ, SSL_CERT_FILE=cert, no_proxy="127.0.0.1"))
+                           env=env)
         finally:
             server.shutdown()
         with connect(db_path) as db:

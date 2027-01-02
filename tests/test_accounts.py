@@ -125,6 +125,19 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(self.client.get("/", auth=ROOT).status_code, 200)
         self.assertEqual(self.client.post("/api/v1/enrollments", headers=html, auth=ROOT).status_code, 415)
 
+    def test_login_returns_only_to_registered_pages(self):
+        from urllib.parse import urlencode
+        for dest, expected in (
+                ("/hosts/lab?tab=compliance", "/hosts/lab?tab=compliance"),
+                ("/compliance?team=Web+Apps&status=Failed", "/compliance?team=Web+Apps&status=Failed"),
+                ("/history.csv", "/history.csv"),
+                ("https://example.com/", "/"), ("//example.com", "/"),
+                ("/not-a-page", "/"), ("/login", "/"), ("/logout", "/")):
+            with self.subTest(dest=dest):
+                response = self.login(self.client, *ROOT, query="?" + urlencode({"next": dest}))
+                self.assertEqual(response.status_code, 303)
+                self.assertEqual(response.location, expected)
+
     def test_logout_expiry_and_redirects(self):
         self.assertTrue(self.client.get("/", headers={"Accept": "text/html"}).location.startswith("/login"))
         response = self.login(self.client, *ROOT, query="?next=//example.com")

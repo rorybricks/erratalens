@@ -6,8 +6,10 @@ import re
 import secrets
 import sqlite3
 from datetime import timedelta
+from urllib.parse import parse_qsl, urlencode
 
 from flask import Response, abort, g, redirect, render_template, request, session, url_for
+from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
 SCHEMA = """
@@ -142,10 +144,24 @@ def register(app, db, signing_key):
             session["sid"] = secrets.token_urlsafe(32)
             conn.execute("INSERT INTO login_sessions VALUES (?,?,?)",
                          (session_id(), name, now() + int(LIFETIME.total_seconds())))
+        return redirect(login_destination(), code=303)
+
+    def login_destination():
+        # Rebuild a registered GET route. Keep filters separate from routing
+        # parameters so a query string cannot change the destination.
         dest = request.args.get("next", "")
         if not dest.startswith("/") or dest.startswith("//") or "\\" in dest or not dest.isprintable():
-            dest = url_for("dashboard")
-        return redirect(dest, code=303)
+            return url_for("dashboard")
+        path, _, query = dest.partition("?")
+        try:
+            endpoint, values = app.url_map.bind("").match(path, method="GET")
+        except HTTPException:
+            return url_for("dashboard")
+        if endpoint in PUBLIC or endpoint in {"login", "login_css"}:
+            return url_for("dashboard")
+        route = url_for(endpoint, **values)
+        filters = urlencode(parse_qsl(query, keep_blank_values=True))
+        return route + "?" + filters if filters else route
 
     @app.post("/logout")
     def logout():

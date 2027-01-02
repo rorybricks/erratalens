@@ -459,8 +459,10 @@ def create_app(config=None):
         raw=request.get_json(silent=True)
         if not isinstance(raw,dict) or set(raw)!={"schema_version","agent_version"} or type(raw.get("schema_version")) is not int or raw["schema_version"]!=1:
             return jsonify(error="Invalid registration"),400
-        try: identifier(raw.get("agent_version"),"agent_version")
-        except ValueError as e: return jsonify(error=str(e)),400
+        try:
+            identifier(raw.get("agent_version"), "agent_version")
+        except ValueError:
+            return jsonify(error="Invalid agent version"), 400
         auth=request.authorization
         token=auth.token if auth and auth.type=="bearer" else None
         if not token: return jsonify(error="Unauthorized"),401
@@ -497,8 +499,8 @@ def create_app(config=None):
                 result, code = compliance.store(db(), host, raw)
             else:
                 result, code = ingest(db(), host, raw, current)
-        except (ValueError,TypeError,OverflowError) as e:
-            return jsonify(error=str(e)),400
+        except (ValueError, TypeError, OverflowError):
+            return jsonify(error="Invalid compliance report" if kind == "compliance" else "Invalid report"), 400
         return jsonify(status=result),code
     def issue_enrollment(label, repo_ids, hours, form_key=None):
         label = string(label, "label", 120)
@@ -771,8 +773,8 @@ def create_app(config=None):
             return jsonify(error="Expected label, repos and optional hours"), 400
         try:
             result = issue_enrollment(raw.get("label"), raw.get("repos"), raw.get("hours", 24))
-        except ValueError as exc:
-            return jsonify(error=str(exc)), 400
+        except ValueError:
+            return jsonify(error="Invalid enrollment label, repositories or expiration"), 400
         return jsonify(result), 201
 
     @app.cli.command("create-enrollment")
